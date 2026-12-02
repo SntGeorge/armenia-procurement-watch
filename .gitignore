@@ -1,0 +1,10 @@
+# bulk crawl output (test samples live in tests/fixtures and ARE committed)
+data/raw/
+.env
+*.duckdb
+__pycache__/
+.pytest_cache/
+.venv/
+*.egg-info/
+logs/
+.DS_Store
