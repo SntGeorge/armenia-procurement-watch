@@ -6,6 +6,7 @@ A flag is a risk signal, not proof: this report only counts, it does not name co
 """
 from __future__ import annotations
 
+import csv
 import json
 import sys
 from collections import Counter
@@ -13,9 +14,10 @@ from decimal import Decimal
 from pathlib import Path
 
 from apw.buyers import group_buyers, load_synonyms
-from apw.collect import load_index
+from apw.collect import STATUS_LOG, load_index
+from apw.outcomes import RELAUNCH_FIELDS, competition, mixed_outcome_examples, relaunch_candidates
 from apw.parse import ParseResult, Tender, parse_file
-from apw.statuses import is_competed, status_group
+from apw.statuses import status_group
 
 DECOY_RATIO = Decimal(10)  # bid >= 10x the estimate (CLAUDE.md "decoy" threshold)
 HUGE = Decimal(10) ** 12
@@ -91,10 +93,6 @@ def analyse(raw_dir: str | Path, synonyms_path: str | Path | None = None) -> dic
         row[1] += sum(1 for n in lots_here.values() if n == 1)
     single_by_status = {k: {"lots_with_bids": v[0], "single_bid_lots": v[1], "pct": _pct(v[1], v[0])}
                         for k, v in sorted(by_status.items()) if v[0]}
-    competed_tids = {r.tender.tid for r in results if is_competed(r.tender.status)}
-    per_lot_c = {k: v for k, v in per_lot.items() if k[0] in competed_tids}
-    c_single = sum(1 for v in per_lot_c.values() if len(v) == 1)
-    c_single_valid = sum(1 for v in per_lot_c.values() if sum(not b.rejected for b in v) == 1)
     groups_count = Counter(status_group(t.status) for t in tenders)
     buyer_groups = group_buyers(Counter(t.procurer for t in tenders if t.procurer), load_synonyms(synonyms_path))
     top_buyers = sorted(((g["display"], g["tenders"]) for g in buyer_groups.values() if not g["ambiguous"]), key=lambda x: -x[1])[:10]
@@ -102,7 +100,23 @@ def analyse(raw_dir: str | Path, synonyms_path: str | Path | None = None) -> dic
     n_lots_total = sum(len(r.lots) for r in results)
     ie_bids = sum(b.is_individual_entrepreneur for b in bids)
 
+    transitions: Counter = Counter()
+    log_path = raw / STATUS_LOG
+    if log_path.exists():
+        for line in log_path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                row = json.loads(line)
+                transitions[f"{row['old_status']} -> {row['new_status']}"] += 1
+    relaunch = relaunch_candidates(results)
+
     return {
+        "_relaunch_rows": relaunch,
+        "status_transitions_logged": dict(transitions),
+        "relaunch_candidates": dict(Counter(r["reason"] for r in relaunch)),
+        "competition_awarded": competition(results, {"awarded"}),
+        "competition_evaluation": competition(results, {"evaluation"}),
+        "competition_failed_tenders": competition(results, {"failed"}),
+        "mixed_outcome_examples": mixed_outcome_examples(results, 3, {"awarded"}),
         "fetched_tids": len(index),
         "http_status": {str(k): v for k, v in sorted(http.items())},
         "pages_200": n200,
@@ -130,11 +144,6 @@ def analyse(raw_dir: str | Path, synonyms_path: str | Path | None = None) -> dic
         "lots_where_all_bids_rejected": zero_valid,
         "lots_where_all_bids_rejected_pct": _pct(zero_valid, len(per_lot)),
         "tender_status_group": dict(groups_count),
-        "competed_lots_with_bids": len(per_lot_c),
-        "competed_single_bid_lots": c_single,
-        "competed_single_bid_lots_pct": _pct(c_single, len(per_lot_c)),
-        "competed_lots_one_non_rejected_bid": c_single_valid,
-        "competed_lots_one_non_rejected_bid_pct": _pct(c_single_valid, len(per_lot_c)),
         "single_bid_by_tender_status": single_by_status,
         "distinct_buyers_normalized": len(buyer_groups),
         "ambiguous_buyer_names": sum(1 for g in buyer_groups.values() if g["ambiguous"]),
@@ -142,6 +151,19 @@ def analyse(raw_dir: str | Path, synonyms_path: str | Path | None = None) -> dic
         "distinct_buyers": len(buyers),
         "distinct_suppliers": len({b.supplier_id for b in bids if b.supplier_id}),
     }
+
+
+def _competition_table(s: dict, table) -> str:
+    rows = []
+    for label, key in (("awarded tenders (headline)", "competition_awarded"),
+                       ("evaluation tenders (not final, shown separately)", "competition_evaluation"),
+                       ("failed tenders (for information)", "competition_failed_tenders")):
+        c = s[key]
+        rows.append((label, c["tenders"], c["lots_with_bids"], c["lots_won"], c["lots_winner_unclear"], c["lots_no_valid_bid"],
+                     f"{c['single_valid_lots']} of {c['lots_with_valid_bid']} ({c['single_valid_pct']}%)",
+                     f"{c['single_submitted_lots']} ({c['single_submitted_pct']}%)"))
+    return table(rows, ("tender group", "tenders", "lots with bids", "won", "winner unclear", "no valid bid",
+                        "exactly 1 valid bid (of lots with a valid bid)", "exactly 1 bid submitted"))
 
 
 def to_markdown(s: dict) -> str:
@@ -166,6 +188,15 @@ def to_markdown(s: dict) -> str:
                  ("buyer names too cut to identify", s["ambiguous_buyer_names"]), ("distinct suppliers (by id)", s["distinct_suppliers"]),
                  ("bids by individual entrepreneurs", s["individual_entrepreneur_bids"])], ("metric", "value")), "",
           f"Status: {s['tender_status']}  ", f"Status groups (hypothesis, see docs/statuses.md): {s['tender_status_group']}  ", f"Type: {s['procurement_type']}", ""]
+    if s["mixed_outcome_examples"]:
+        L += ["## Tenders whose lots ended differently (examples, awarded group)", ""]
+        for e in s["mixed_outcome_examples"]:
+            L.append(f"- tid {e['tid']} ({e['status']}, {e['code']}): {e['lots']} lots, outcomes {e['outcomes']}; "
+                     f"first lots as (place, bid): {e['sample']}")
+        L.append("")
+    L += ["## Re-launch candidates and status transitions", "",
+          f"Candidates for a future re-launch flag (details in the `_relaunch.csv` next to this report): {s['relaunch_candidates'] or 'none'}  ",
+          f"Status transitions seen when a saved page was fetched again: {s['status_transitions_logged'] or 'none yet (needs the daily re-check)'}", ""]
     L += ["## Empty fields (tenders)", "", str(s["empty_tender_fields"] or "none"), ""]
     L += ["## Duplicates and odd values", "",
           f"Codes appearing in more than one tender (re-launch signal): {s['duplicate_codes']}", "",
@@ -177,10 +208,9 @@ def to_markdown(s: dict) -> str:
                  ("lots with exactly 1 non-rejected bid", f"{s['lots_with_exactly_one_non_rejected_bid']} ({s['lots_with_exactly_one_non_rejected_bid_pct']}%)"),
                  ("lots where every bid is rejected", f"{s['lots_where_all_bids_rejected']} ({s['lots_where_all_bids_rejected_pct']}%)")],
                 ("metric", "value")), "",
-          table([("lots in tenders with an outcome (evaluation + awarded groups)", s["competed_lots_with_bids"]),
-                 ("... with exactly 1 bid", f"{s['competed_single_bid_lots']} ({s['competed_single_bid_lots_pct']}%)"),
-                 ("... with exactly 1 non-rejected bid", f"{s['competed_lots_one_non_rejected_bid']} ({s['competed_lots_one_non_rejected_bid_pct']}%)")],
-                ("competition metric (headline)", "value")), "",
+          _competition_table(s, table), "",
+          "Lot outcomes (derived from the bids table, see docs/statuses.md): `won` = a not-rejected bid has place 1; "
+          "`winner_unclear` = valid bids exist but the place-1 bid was rejected; `no_valid_bid` = the lot failed.", "",
           "Single-bid lots by tender status (statuses are the site's own; their exact meaning is not yet documented):", "",
           table([(k, v["lots_with_bids"], v["single_bid_lots"], f"{v['pct']}%") for k, v in s["single_bid_by_tender_status"].items()],
                 ("status", "lots with bids", "1-bid lots", "share")), "",
@@ -201,10 +231,11 @@ def findings_markdown(s: dict) -> str:
         f"1. **Coverage.** Pilot crawl of {s['fetched_tids']} consecutive tids: {s['pages_200']} had a tender page, "
         f"{s['http_status'].get('404', 0)} returned 404 (the tid sequence has gaps). "
         f"{s['parsed_clean_pct']}% of pages parsed with no warnings; {s['tenders']} tenders, {s['lots']} lots, {s['bids']} bids.",
-        f"2. **Competition.** In tenders that reached an outcome (status groups evaluation and awarded), "
-        f"{s['competed_single_bid_lots_pct']}% of the {s['competed_lots_with_bids']} lots with bids have exactly one bid, "
-        f"and {s['competed_lots_one_non_rejected_bid_pct']}% have exactly one bid that was not rejected. "
-        f"The status grouping is our hypothesis (`docs/statuses.md`). "
+        f"2. **Competition.** In tenders with status group awarded (hypothesis, `docs/statuses.md`), "
+        f"{s['competition_awarded']['single_valid_pct']}% of the {s['competition_awarded']['lots_with_valid_bid']} lots "
+        f"that have at least one valid (not rejected) bid have exactly one valid bid; "
+        f"{s['competition_awarded']['lots_no_valid_bid']} more lots had no valid bid at all. "
+        f"Tenders still in evaluation are reported separately. "
         f"This is a risk indicator, not proof: a lot can be single-bid for ordinary reasons.",
         f"3. **Very high first bids are common.** {ge10} of {s['bids']} bids "
         f"({_pct(ge10, s['bids'])}%) have a first bid at least 10x the estimate; {rej} of those were rejected. "
@@ -229,8 +260,13 @@ def main(argv: list[str] | None = None) -> int:
         print("usage: python -m apw.quality <raw dir> <output prefix, e.g. reports/pilot> [README.md to update]")
         return 2
     summary = analyse(args[0], "data/buyer_synonyms.csv")
+    relaunch_rows = summary.pop("_relaunch_rows")
     prefix = Path(args[1])
     prefix.parent.mkdir(parents=True, exist_ok=True)
+    with prefix.with_name(prefix.name + "_relaunch.csv").open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=RELAUNCH_FIELDS)
+        w.writeheader()
+        w.writerows(relaunch_rows)
     prefix.with_suffix(".json").write_text(json.dumps(summary, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     prefix.with_suffix(".md").write_text(to_markdown(summary), encoding="utf-8")
     if len(args) == 3:

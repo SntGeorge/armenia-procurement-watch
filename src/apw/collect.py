@@ -70,6 +70,39 @@ def load_index(out_dir: Path) -> dict[int, dict]:
     return done
 
 
+
+STATUS_LOG = "_status_log.jsonl"
+
+
+def _tender_status(html: bytes | str) -> str | None:
+    from apw.parse import parse_html  # local import: plain fetching does not need selectolax
+
+    text = html if isinstance(html, str) else html.decode("utf-8", errors="replace")
+    return parse_html(text).tender.status
+
+
+def _log_status_change(out: Path, tid: int, new_body: bytes, lock: threading.Lock, log: Callable[[str], None]) -> None:
+    """When a saved page is fetched again, remember status transitions (tid, old, new, date) in _status_log.jsonl.
+
+    Never raises: a parsing problem must not stop the crawl.
+    """
+    old_path = out / f"{tid}.html.gz"
+    if not old_path.exists():
+        return
+    try:
+        old = _tender_status(gzip.decompress(old_path.read_bytes()))
+        new = _tender_status(new_body)
+    except Exception as e:  # noqa: BLE001
+        log(f"tid {tid}: status comparison skipped ({type(e).__name__}: {e})")
+        return
+    if old != new:
+        row = {"tid": tid, "old_status": old, "new_status": new,
+               "seen_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        with lock, (out / STATUS_LOG).open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        log(f"tid {tid}: status {old} -> {new}")
+
+
 class RateLimiter:
     """One shared start-to-start clock for all workers: request starts are >= ``interval`` s apart.
 
@@ -205,6 +238,7 @@ def collect_tids(
                     stop.set()
             return
         if status == 200:
+            _log_status_change(out, tid, body, lock, log)
             tmp = out / f"{tid}.html.gz.{threading.get_ident()}.tmp"
             tmp.write_bytes(gzip.compress(body, 9, mtime=0))
             os.replace(tmp, out / f"{tid}.html.gz")

@@ -1,4 +1,187 @@
 {
+  "status_transitions_logged": {},
+  "relaunch_candidates": {
+    "failed_with_valid_bids": 20,
+    "changed_replaced": 103
+  },
+  "competition_awarded": {
+    "tenders": 632,
+    "lots_with_bids": 9945,
+    "lots_won": 8435,
+    "lots_winner_unclear": 50,
+    "lots_no_valid_bid": 1460,
+    "lots_with_valid_bid": 8485,
+    "single_valid_lots": 4467,
+    "single_valid_pct": 52.65,
+    "single_submitted_lots": 3545,
+    "single_submitted_pct": 35.65,
+    "valid_bids_per_lot": {
+      "1": 4467,
+      "2": 1885,
+      "3": 948,
+      "4": 520,
+      "5+": 665
+    }
+  },
+  "competition_evaluation": {
+    "tenders": 76,
+    "lots_with_bids": 2679,
+    "lots_won": 2345,
+    "lots_winner_unclear": 3,
+    "lots_no_valid_bid": 331,
+    "lots_with_valid_bid": 2348,
+    "single_valid_lots": 1209,
+    "single_valid_pct": 51.49,
+    "single_submitted_lots": 994,
+    "single_submitted_pct": 37.1,
+    "valid_bids_per_lot": {
+      "1": 1209,
+      "2": 556,
+      "3": 257,
+      "4": 145,
+      "5+": 181
+    }
+  },
+  "competition_failed_tenders": {
+    "tenders": 104,
+    "lots_with_bids": 152,
+    "lots_won": 0,
+    "lots_winner_unclear": 45,
+    "lots_no_valid_bid": 107,
+    "lots_with_valid_bid": 45,
+    "single_valid_lots": 23,
+    "single_valid_pct": 51.11,
+    "single_submitted_lots": 72,
+    "single_submitted_pct": 47.37,
+    "valid_bids_per_lot": {
+      "1": 23,
+      "2": 12,
+      "3": 7,
+      "5+": 3
+    }
+  },
+  "mixed_outcome_examples": [
+    {
+      "tid": 48252,
+      "code": "ԵԲԳԿ-ԷԱՃԱՊՁԲ-26/87",
+      "status": "Finished",
+      "lots": 2,
+      "outcomes": {
+        "won": 1,
+        "no_valid_bid": 1
+      },
+      "sample": {
+        "1": [
+          [
+            1,
+            "valid"
+          ],
+          [
+            2,
+            "valid"
+          ],
+          [
+            3,
+            "rejected"
+          ],
+          [
+            4,
+            "rejected"
+          ]
+        ],
+        "2": [
+          [
+            1,
+            "rejected"
+          ],
+          [
+            2,
+            "rejected"
+          ]
+        ]
+      }
+    },
+    {
+      "tid": 48281,
+      "code": "ՀՀՏԿԵՆ-Ջ-ԷԱՃԱՊՁԲ-26/43",
+      "status": "Finished",
+      "lots": 2,
+      "outcomes": {
+        "won": 1,
+        "no_valid_bid": 1
+      },
+      "sample": {
+        "1": [
+          [
+            1,
+            "valid"
+          ],
+          [
+            2,
+            "valid"
+          ],
+          [
+            3,
+            "rejected"
+          ]
+        ],
+        "2": [
+          [
+            1,
+            "rejected"
+          ],
+          [
+            2,
+            "rejected"
+          ]
+        ]
+      }
+    },
+    {
+      "tid": 48296,
+      "code": "ԳՄԳՀ-ԷԱՃԱՊՁԲ-26/16",
+      "status": "Award",
+      "lots": 2,
+      "outcomes": {
+        "won": 1,
+        "no_valid_bid": 1
+      },
+      "sample": {
+        "1": [
+          [
+            1,
+            "valid"
+          ],
+          [
+            2,
+            "valid"
+          ],
+          [
+            3,
+            "rejected"
+          ],
+          [
+            4,
+            "rejected"
+          ]
+        ],
+        "2": [
+          [
+            1,
+            "rejected"
+          ],
+          [
+            2,
+            "rejected"
+          ],
+          [
+            3,
+            "rejected"
+          ]
+        ]
+      }
+    }
+  ],
   "fetched_tids": 1000,
   "http_status": {
     "200": 936,
@@ -72,11 +255,6 @@
     "evaluation": 76,
     "pre_auction": 6
   },
-  "competed_lots_with_bids": 12624,
-  "competed_single_bid_lots": 4539,
-  "competed_single_bid_lots_pct": 35.96,
-  "competed_lots_one_non_rejected_bid": 5676,
-  "competed_lots_one_non_rejected_bid_pct": 44.96,
   "single_bid_by_tender_status": {
     "Accept correction rating": {
       "lots_with_bids": 343,
@@ -110,7 +288,7 @@
     }
   },
   "distinct_buyers_normalized": 168,
-  "ambiguous_buyer_names": 3,
+  "ambiguous_buyer_names": 2,
   "top_buyers_by_tenders": [
     [
       "Yerevan Municipality",

@@ -48,6 +48,6 @@ Data model: `docs/data-model.md`. Status grouping (a hypothesis to review): `doc
 
 <!-- pilot-findings:start -->
 1. **Coverage.** Pilot crawl of 1000 consecutive tids: 936 had a tender page, 64 returned 404 (the tid sequence has gaps). 100.0% of pages parsed with no warnings; 936 tenders, 12787 lots, 34666 bids.
-2. **Competition.** In tenders that reached an outcome (status groups evaluation and awarded), 35.96% of the 12624 lots with bids have exactly one bid, and 44.96% have exactly one bid that was not rejected. The status grouping is our hypothesis (`docs/statuses.md`). This is a risk indicator, not proof: a lot can be single-bid for ordinary reasons.
+2. **Competition.** In tenders with status group awarded (hypothesis, `docs/statuses.md`), 52.65% of the 8485 lots that have at least one valid (not rejected) bid have exactly one valid bid; 1460 more lots had no valid bid at all. Tenders still in evaluation are reported separately. This is a risk indicator, not proof: a lot can be single-bid for ordinary reasons.
 3. **Very high first bids are common.** 4616 of 34666 bids (13.32%) have a first bid at least 10x the estimate; 3816 of those were rejected. The first bid is placed before the live auction, so a decoy flag must not rely on it alone.
 <!-- pilot-findings:end -->
