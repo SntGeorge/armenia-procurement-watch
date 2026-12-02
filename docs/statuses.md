@@ -34,6 +34,13 @@ does not mean every lot was awarded. Examples of tenders whose lots ended differ
 - `winner_unclear`, e.g. tid 48041 lot 8 (Award): place 1 rejected, places 2 and 3 valid. The site does not show who got the lot.
 - Place is not always sorted by price (tid 48041 lot 8: place 1 bid 704,700, place 2 bid 594,000), so we do not recompute winners from prices.
 
+## Bid status (participant status column)
+Only two values exist in the pilot (34,666 bids): empty (22,242, treated as accepted) and `Rejected` (12,424, 35.8%).
+Every bid, rejected or not, has a place and a last bid, so rejected bids did take part in the auction and were ranked.
+Losing is not what `Rejected` means: ordinary losers (places 2, 3, ...) have an empty status. A rejected bid sits above the best accepted one only 103 times
+(place 1 rejected, next valid bid remains), otherwise below or among accepted bids. Reading: `Rejected` = removed from the evaluation after the auction
+(disqualification / non-compliance), not "outbid". The page does not say WHY (documents, price above estimate, withdrawal); that sits in the protocol PDF, out of MVP scope.
+
 ## Competition metric (README and reports)
 - Headline: tenders in group `awarded` only. Share of lots with exactly one valid (not rejected) bid among lots with at least one valid bid:
   4,467 of 8,485 = 52.65% (pilot). Also shown: lots with exactly one bid submitted, 35.65% of 9,945 lots with bids. The two differ because many extra bids are rejected.
