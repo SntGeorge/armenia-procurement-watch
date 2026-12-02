@@ -35,7 +35,8 @@ USER_AGENT = "armenia-procurement-watch/0.1 (research; https://github.com/SntGeo
 MIN_DELAY = 1.5  # seconds between requests, enforced by the CLI
 MAX_RETRIES = 4  # per tid, for network errors and 5xx
 MAX_CONSECUTIVE_FAILURES = 5  # tids in a row that failed after all retries -> stop
-PROGRESS_EVERY = 100  # print a progress/timing line every N fetched pages
+PROGRESS_EVERY = 50  # print a progress/timing line every N fetched pages
+REQUEST_TIMEOUT = 40.0  # seconds for one request (connect + whole response)
 FATAL_STATUSES = {401, 403, 407, 429}  # someone is telling us to stop: stop
 
 
@@ -50,7 +51,7 @@ class StopCollecting(Exception):
 EXIT_OK, EXIT_TRANSIENT, EXIT_FATAL, EXIT_PROBE_FAILED = 0, 1, 3, 4
 
 
-def fetch(url: str, timeout: float = 60.0) -> tuple[int, str, bytes]:
+def fetch(url: str, timeout: float = REQUEST_TIMEOUT) -> tuple[int, str, bytes]:
     """-> (http status, final url after redirects, body). Raises URLError on network problems."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Language": "en"})
     try:
@@ -128,14 +129,14 @@ class RateLimiter:
 
 
 class AutoThrottle:
-    """Slows down when the site fails (network error, 5xx), speeds back up (never above the base rate) when it is fine.
+    """Slows down when the site fails (network error, 5xx), goes straight back to the base interval after GOOD_STREAK good responses (never faster than the base rate).
 
     A SLOW but successful response does NOT slow us down: the request rate is already capped by the shared
     start-to-start limiter (>= base interval, at most ``workers`` requests in flight). Slowness is only measured
     and reported (see Stats). 429/401/403/407 stop the crawl completely (FATAL_STATUSES).
     """
 
-    GOOD_STREAK = 40  # this many good responses in a row -> relax a little
+    GOOD_STREAK = 20  # this many good responses in a row -> straight back to the base interval
 
     def __init__(self, limiter: RateLimiter, base: float, max_interval: float = 10.0,
                  log: Callable[[str], None] = print) -> None:
@@ -155,9 +156,8 @@ class AutoThrottle:
             self._good += 1
             if self._good >= self.GOOD_STREAK and self.limiter.interval > self.base:
                 self._good = 0
-                new = max(self.base, self.limiter.interval * 0.75)
-                self._log(f"  throttle: interval {self.limiter.interval:.1f}s -> {new:.1f}s (site is fine)")
-                self.limiter.interval = new
+                self._log(f"  throttle: interval {self.limiter.interval:.1f}s -> {self.base:.1f}s ({self.GOOD_STREAK} good responses in a row)")
+                self.limiter.interval = self.base
 
 
 class Stats:
@@ -176,14 +176,16 @@ class Stats:
         self.sizes: list[int] = []
         self.retries = 0
         self.slow = 0
+        self.timeouts = 0
         self.window_start = time.monotonic()
         self.window_pages = 0
 
-    def request(self, latency: float, waited: float) -> None:
+    def request(self, latency: float, waited: float, timed_out: bool = False) -> None:
         with self._lock:
             self.latencies.append(latency)
             self.waits.append(waited)
             self.slow += latency > self.SLOW_SECONDS
+            self.timeouts += timed_out
 
     def retry(self) -> None:
         with self._lock:
@@ -208,13 +210,19 @@ class Stats:
             lat, wt, sz = self.latencies, self.waits, self.sizes
             n = max(len(lat), 1)
             line = (f"progress: {self.window_pages} tids in {dur:.0f}s = {60 * self.window_pages / dur:.1f} tid/min | "
+                    f"requests {len(lat)}, timeouts {self.timeouts} ({100 * self.timeouts / n:.1f}%) | "
                     f"server latency avg {sum(lat) / n:.1f}s p50 {self._q(lat, .5):.1f}s p90 {self._q(lat, .9):.1f}s max {max(lat, default=0):.1f}s | "
                     f"our wait avg {sum(wt) / n:.1f}s | interval now {interval:.1f}s | workers {workers} | "
                     f"slow(>{self.SLOW_SECONDS:.0f}s) {self.slow} | retries {self.retries} | avg page {sum(sz) / max(len(sz), 1) / 1024:.0f} KB")
             self.latencies, self.waits, self.sizes = [], [], []
-            self.retries = self.slow = self.window_pages = 0
+            self.retries = self.slow = self.window_pages = self.timeouts = 0
             self.window_start = now
             return line
+
+
+def _is_timeout(e: BaseException) -> bool:
+    reason = getattr(e, "reason", None)
+    return isinstance(e, TimeoutError) or isinstance(reason, TimeoutError) or "timed out" in str(e).lower()
 
 
 def _fetch_with_retries(url: str, limiter: RateLimiter, throttle: AutoThrottle, sleep: Callable[[float], None],
@@ -232,7 +240,7 @@ def _fetch_with_retries(url: str, limiter: RateLimiter, throttle: AutoThrottle, 
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
             latency = time.monotonic() - t0
             if stats:
-                stats.request(latency, waited)
+                stats.request(latency, waited, timed_out=_is_timeout(e))
             throttle.record(False, latency)
             last_err = f"network error: {e}"
         else:
@@ -518,7 +526,7 @@ def main(argv: list[str] | None = None) -> int:
             summary = {"mode": "update", "finished": not counters["budget_reached"], "budget_reached": bool(counters["budget_reached"]), "counters": counters}
         else:
             counters = collect(args.start, args.end, args.out, **common)
-            summary = {"mode": "range", "finished": not counters["budget_reached"], "budget_reached": bool(counters["budget_reached"]), "counters": counters}
+            summary = {"mode": "range", "finished": not counters["budget_reached"] and not counters["failed"], "budget_reached": bool(counters["budget_reached"]), "counters": counters}
         summary["elapsed_s"] = round(time.monotonic() - started)
         summary_path.parent.mkdir(parents=True, exist_ok=True)
         summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
@@ -530,6 +538,9 @@ def main(argv: list[str] | None = None) -> int:
         print("Interrupted. Progress is saved; run the same command again to resume.")
         return 130
     print(f"done: {counters}")
+    if not summary["finished"] and not summary.get("budget_reached"):
+        print("Some tids failed after all retries (not recorded); run the same command again to retry them.")
+        return EXIT_TRANSIENT
     return 0
 
 

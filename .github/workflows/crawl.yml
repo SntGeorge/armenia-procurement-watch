@@ -1,6 +1,6 @@
 name: crawl
 
-# Full-history crawl of eauction.armeps.am in chunks. Each run stops cleanly before the 6 h job limit,
+# Crawl of tids 33000-49200 of eauction.armeps.am (the older range 1-32999 is crawled on the Mac) in chunks. Each run stops cleanly before the 6 h job limit,
 # saves progress to the release asset raw-data/raw.tar and starts the next chunk by itself.
 # A run with budget_minutes < 60 is a test run: it never starts a follow-up run.
 on:
@@ -52,7 +52,7 @@ jobs:
       - name: Crawl
         id: crawl
         continue-on-error: true
-        run: python -m apw.collect --full --budget-minutes "$BUDGET" --out data/raw
+        run: python -m apw.collect --start 33000 --end 49200 --budget-minutes "$BUDGET" --out data/raw
       - name: Summary and completion marker
         id: state
         if: steps.crawl.outcome == 'success'
@@ -64,9 +64,9 @@ jobs:
           ok, el = s["counters"].get("ok", 0), s.get("elapsed_s", 0)
           if ok and el:
               rate = ok / (el / 60)
-              print(f"Speed: {rate:.1f} pages/min in this run; ~{(49200-33000+4000)/rate/60:.0f} h for ~20k pages at this rate")
+              print(f"Speed: {rate:.1f} pages/min in this run; ~{(49200-33000+1)/rate/60:.0f} h for the whole 16.2k-tid segment at this rate")
           if s["finished"]:
-              pathlib.Path("data/raw/_full_done").write_text("full history crawled\n")
+              pathlib.Path("data/raw/_full_done").write_text("segment 33000-49200 crawled\n")
           pathlib.Path("more.txt").write_text("yes" if (not s["finished"] and s.get("budget_reached")) else "no")
           PY
       - name: Save raw store

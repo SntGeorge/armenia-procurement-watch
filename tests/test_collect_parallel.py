@@ -71,7 +71,7 @@ def test_limiter_is_shared_between_threads():
     assert len(starts) == 8 and min(gaps) >= 0.04  # 8 starts in total, never closer than ~the interval
 
 
-def test_autothrottle_backs_off_on_errors_and_recovers_but_not_below_base():
+def test_autothrottle_backs_off_on_errors_and_returns_to_base_after_20_good():
     lim = C.RateLimiter(1.5)
     th = C.AutoThrottle(lim, base=1.5, max_interval=10.0, log=lambda *_: None)
     th.record(False, 0.1)
@@ -79,12 +79,11 @@ def test_autothrottle_backs_off_on_errors_and_recovers_but_not_below_base():
     for _ in range(5):
         th.record(False, 0.1)
     assert lim.interval == 10.0  # capped
-    for _ in range(C.AutoThrottle.GOOD_STREAK):
+    for _ in range(C.AutoThrottle.GOOD_STREAK - 1):
         th.record(True, 0.1)
-    assert 1.5 < lim.interval < 10.0
-    for _ in range(C.AutoThrottle.GOOD_STREAK * 10):
-        th.record(True, 0.1)
-    assert lim.interval == 1.5  # back to the base rate, never faster
+    assert lim.interval == 10.0  # not yet
+    th.record(True, 0.1)
+    assert C.AutoThrottle.GOOD_STREAK == 20 and lim.interval == 1.5  # straight back to base, never faster
 
 
 def test_autothrottle_ignores_slow_but_successful_responses():
@@ -104,7 +103,7 @@ def test_stats_separate_server_latency_from_our_wait():
         st.page(2048)
     st.retry()
     line = st.report_and_reset(1.5, 2)
-    assert "server latency avg 8.0s" in line and "our wait avg 1.0s" in line and "slow(>10s) 1" in line
+    assert "timeouts 0 (0.0%)" in line and "server latency avg 8.0s" in line and "our wait avg 1.0s" in line and "slow(>10s) 1" in line
     assert "retries 1" in line and "interval now 1.5s" in line and "workers 2" in line
     assert st.report_and_reset(1.5, 2).startswith("progress: 0 tids")  # window was reset
 
@@ -291,3 +290,15 @@ def test_progress_line_is_logged_every_100_pages(server, tmp_path, monkeypatch):
     C.collect(1, 25, tmp_path, workers=2, **{**kw(server), "delay": 0.01, "log": lines.append})
     progress = [x for x in lines if x.startswith("progress:")]
     assert len(progress) == 2 and "server latency" in progress[0] and "our wait" in progress[0]
+
+
+def test_timeouts_are_counted_and_request_timeout_is_40s():
+    assert C.REQUEST_TIMEOUT == 40.0 and C.PROGRESS_EVERY == 50
+    import socket
+    import urllib.error
+    assert C._is_timeout(socket.timeout("timed out")) and C._is_timeout(urllib.error.URLError(socket.timeout("timed out")))
+    assert not C._is_timeout(ConnectionResetError("reset"))
+    st = C.Stats()
+    st.request(40.0, 0.1, timed_out=True)
+    st.request(2.0, 0.1)
+    assert "timeouts 1 (50.0%)" in st.report_and_reset(1.5, 2)
