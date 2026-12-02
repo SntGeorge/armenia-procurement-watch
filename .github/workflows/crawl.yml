@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     env:
+      PYTHONPATH: src
       GH_TOKEN: ${{ github.token }}
       BUDGET: ${{ github.event.inputs.budget_minutes || '330' }}
     steps:
