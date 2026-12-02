@@ -87,11 +87,26 @@ def test_autothrottle_backs_off_on_errors_and_recovers_but_not_below_base():
     assert lim.interval == 1.5  # back to the base rate, never faster
 
 
-def test_autothrottle_slow_responses_count_as_pressure():
+def test_autothrottle_ignores_slow_but_successful_responses():
     lim = C.RateLimiter(2.0)
     th = C.AutoThrottle(lim, base=2.0, log=lambda *_: None)
-    th.record(True, C.AutoThrottle.SLOW_SECONDS + 1)
-    assert lim.interval == 3.0
+    for _ in range(50):
+        th.record(True, 60.0)  # very slow, but no error: the interval must stay at the base
+    assert lim.interval == 2.0
+    th.record(False, 0.1)
+    assert lim.interval == 4.0  # errors still slow us down
+
+
+def test_stats_separate_server_latency_from_our_wait():
+    st = C.Stats()
+    for lat, wt in ((4.0, 0.5), (8.0, 1.5), (12.0, 1.0)):
+        st.request(lat, wt)
+        st.page(2048)
+    st.retry()
+    line = st.report_and_reset(1.5, 2)
+    assert "server latency avg 8.0s" in line and "our wait avg 1.0s" in line and "slow(>10s) 1" in line
+    assert "retries 1" in line and "interval now 1.5s" in line and "workers 2" in line
+    assert st.report_and_reset(1.5, 2).startswith("progress: 0 tids")  # window was reset
 
 
 # ---------------------------------------------------------------- two workers against a local server
@@ -267,3 +282,12 @@ def test_cli_writes_run_summary(server, tmp_path):
     rc = C.main(["--start", "1", "--end", "3", "--out", str(tmp_path), "--url-template", server, "--workers", "1", "--budget-minutes", "5"])
     summary = json.loads((tmp_path / "_run.json").read_text())
     assert rc == 0 and summary["finished"] is True and summary["counters"]["ok"] == 3
+
+
+def test_progress_line_is_logged_every_100_pages(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(C, "PROGRESS_EVERY", 10)
+    Handler.pages = {t: b"<html></html>" for t in range(1, 26)}
+    lines = []
+    C.collect(1, 25, tmp_path, workers=2, **{**kw(server), "delay": 0.01, "log": lines.append})
+    progress = [x for x in lines if x.startswith("progress:")]
+    assert len(progress) == 2 and "server latency" in progress[0] and "our wait" in progress[0]

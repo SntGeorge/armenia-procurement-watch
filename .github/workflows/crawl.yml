@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 355
     env:
       PYTHONPATH: src
+      PYTHONUNBUFFERED: "1"
       GH_TOKEN: ${{ github.token }}
       BUDGET: ${{ github.event.inputs.budget_minutes || '330' }}
       CHUNK_MINUTES: "330"

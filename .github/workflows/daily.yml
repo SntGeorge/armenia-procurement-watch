@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 150
     env:
       PYTHONPATH: src
+      PYTHONUNBUFFERED: "1"
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5

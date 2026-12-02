@@ -35,6 +35,7 @@ USER_AGENT = "armenia-procurement-watch/0.1 (research; https://github.com/SntGeo
 MIN_DELAY = 1.5  # seconds between requests, enforced by the CLI
 MAX_RETRIES = 4  # per tid, for network errors and 5xx
 MAX_CONSECUTIVE_FAILURES = 5  # tids in a row that failed after all retries -> stop
+PROGRESS_EVERY = 100  # print a progress/timing line every N fetched pages
 FATAL_STATUSES = {401, 403, 407, 429}  # someone is telling us to stop: stop
 
 
@@ -127,9 +128,13 @@ class RateLimiter:
 
 
 class AutoThrottle:
-    """Slows down when the site struggles, speeds back up (never above the base rate) when it is fine."""
+    """Slows down when the site fails (network error, 5xx), speeds back up (never above the base rate) when it is fine.
 
-    SLOW_SECONDS = 10.0  # a response slower than this counts as pressure
+    A SLOW but successful response does NOT slow us down: the request rate is already capped by the shared
+    start-to-start limiter (>= base interval, at most ``workers`` requests in flight). Slowness is only measured
+    and reported (see Stats). 429/401/403/407 stop the crawl completely (FATAL_STATUSES).
+    """
+
     GOOD_STREAK = 40  # this many good responses in a row -> relax a little
 
     def __init__(self, limiter: RateLimiter, base: float, max_interval: float = 10.0,
@@ -138,14 +143,13 @@ class AutoThrottle:
         self._lock = threading.Lock()
         self._good = 0
 
-    def record(self, ok: bool, latency: float) -> None:
+    def record(self, ok: bool, latency: float = 0.0) -> None:  # latency kept for the call signature, not used
         with self._lock:
-            if not ok or latency > self.SLOW_SECONDS:
+            if not ok:
                 self._good = 0
-                factor = 2.0 if not ok else 1.5
-                new = min(self.max_interval, self.limiter.interval * factor)
+                new = min(self.max_interval, self.limiter.interval * 2.0)
                 if new > self.limiter.interval:
-                    self._log(f"  throttle: interval {self.limiter.interval:.1f}s -> {new:.1f}s ({'error' if not ok else 'slow response'})")
+                    self._log(f"  throttle: interval {self.limiter.interval:.1f}s -> {new:.1f}s (error)")
                     self.limiter.interval = new
                 return
             self._good += 1
@@ -156,29 +160,96 @@ class AutoThrottle:
                 self.limiter.interval = new
 
 
+class Stats:
+    """Where does the time go? Server latency (request -> full response) and our own waiting, kept apart.
+
+    - latency: time inside ``fetch`` (server + network + download)
+    - wait:    time spent in the rate limiter (our politeness pause) plus retry backoff sleeps
+    """
+
+    SLOW_SECONDS = 10.0  # only counted and reported
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.latencies: list[float] = []
+        self.waits: list[float] = []
+        self.sizes: list[int] = []
+        self.retries = 0
+        self.slow = 0
+        self.window_start = time.monotonic()
+        self.window_pages = 0
+
+    def request(self, latency: float, waited: float) -> None:
+        with self._lock:
+            self.latencies.append(latency)
+            self.waits.append(waited)
+            self.slow += latency > self.SLOW_SECONDS
+
+    def retry(self) -> None:
+        with self._lock:
+            self.retries += 1
+
+    def page(self, size: int) -> None:
+        with self._lock:
+            self.sizes.append(size)
+            self.window_pages += 1
+
+    @staticmethod
+    def _q(xs: list[float], q: float) -> float:
+        if not xs:
+            return 0.0
+        xs = sorted(xs)
+        return xs[min(len(xs) - 1, int(q * len(xs)))]
+
+    def report_and_reset(self, interval: float, workers: int) -> str:
+        with self._lock:
+            now = time.monotonic()
+            dur = max(now - self.window_start, 1e-9)
+            lat, wt, sz = self.latencies, self.waits, self.sizes
+            n = max(len(lat), 1)
+            line = (f"progress: {self.window_pages} tids in {dur:.0f}s = {60 * self.window_pages / dur:.1f} tid/min | "
+                    f"server latency avg {sum(lat) / n:.1f}s p50 {self._q(lat, .5):.1f}s p90 {self._q(lat, .9):.1f}s max {max(lat, default=0):.1f}s | "
+                    f"our wait avg {sum(wt) / n:.1f}s | interval now {interval:.1f}s | workers {workers} | "
+                    f"slow(>{self.SLOW_SECONDS:.0f}s) {self.slow} | retries {self.retries} | avg page {sum(sz) / max(len(sz), 1) / 1024:.0f} KB")
+            self.latencies, self.waits, self.sizes = [], [], []
+            self.retries = self.slow = self.window_pages = 0
+            self.window_start = now
+            return line
+
+
 def _fetch_with_retries(url: str, limiter: RateLimiter, throttle: AutoThrottle, sleep: Callable[[float], None],
-                        backoff: float, log, stop: threading.Event) -> tuple[int, str, bytes]:
+                        backoff: float, log, stop: threading.Event, stats: Stats | None = None) -> tuple[int, str, bytes]:
     last_err = "unknown"
     for attempt in range(MAX_RETRIES + 1):
         if stop.is_set():
             raise OSError("stopped")
+        t_wait = time.monotonic()
         limiter.acquire()
         t0 = time.monotonic()
+        waited = t0 - t_wait
         try:
             status, final, body = fetch(url)
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
-            throttle.record(False, time.monotonic() - t0)
+            latency = time.monotonic() - t0
+            if stats:
+                stats.request(latency, waited)
+            throttle.record(False, latency)
             last_err = f"network error: {e}"
         else:
+            latency = time.monotonic() - t0
+            if stats:
+                stats.request(latency, waited)
             if status in FATAL_STATUSES:
                 raise StopCollecting(f"HTTP {status} for {url}: the site asks us to stop", fatal=True)
-            throttle.record(status < 500, time.monotonic() - t0)
+            throttle.record(status < 500, latency)
             if status < 500:
                 return status, final, body  # 200, 404, other 4xx: final answers
             last_err = f"HTTP {status}"
         if attempt < MAX_RETRIES:
             wait = backoff * (2**attempt)
             log(f"  retry {attempt + 1}/{MAX_RETRIES} in {wait:.0f}s ({last_err})")
+            if stats:
+                stats.retry()
             sleep(wait)
     raise OSError(last_err)
 
@@ -213,6 +284,7 @@ def collect_tids(
             todo.put(tid)
     limiter = RateLimiter(delay, sleep=sleep)
     throttle = AutoThrottle(limiter, base=delay, log=log)
+    stats = Stats()
     stop = threading.Event()
     lock = threading.Lock()  # guards counters, the index file and the failure streak
     state = {"consecutive_failures": 0, "error": None}
@@ -220,7 +292,7 @@ def collect_tids(
 
     def process(tid: int) -> None:
         try:
-            status, final, body = _fetch_with_retries(url_template.format(tid=tid), limiter, throttle, sleep, backoff, log, stop)
+            status, final, body = _fetch_with_retries(url_template.format(tid=tid), limiter, throttle, sleep, backoff, log, stop, stats)
         except StopCollecting as e:
             with lock:
                 state["error"] = state["error"] or e
@@ -247,12 +319,15 @@ def collect_tids(
         with lock:
             state["consecutive_failures"] = 0
             counters["fetched"] += 1
+            stats.page(len(body))
             counters["ok" if status == 200 else "not_found" if status == 404 else "other"] += 1
             index.write(json.dumps(row, ensure_ascii=False) + "\n")
             index.flush()
             if counters["fetched"] % 25 == 0:
                 (out / "_state.json").write_text(json.dumps({"last_tid": tid}), encoding="utf-8")
+            if counters["fetched"] % PROGRESS_EVERY == 0:
                 log(f"tid {tid}: {counters}")
+                log(stats.report_and_reset(limiter.interval, workers))
 
     def worker() -> None:
         while not stop.is_set():
