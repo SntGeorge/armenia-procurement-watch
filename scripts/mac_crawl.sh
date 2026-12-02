@@ -18,7 +18,7 @@ case "${1:-}" in
 start)
   REPO="$(cd "$(dirname "$0")/.." && pwd)"
   if [ -x "$REPO/.venv/bin/python" ]; then
-    BASE_PY="$("$REPO/.venv/bin/python" -c 'import sys; print(sys.base_executable)')"
+    BASE_PY="$("$REPO/.venv/bin/python" -c 'import sys; print(sys._base_executable)')"
   else
     BASE_PY="$(command -v python3)"
   fi
