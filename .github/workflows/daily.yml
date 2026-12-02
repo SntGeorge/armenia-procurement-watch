@@ -1,0 +1,55 @@
+name: daily
+
+# Daily incremental update (06:40 Yerevan = 02:40 UTC) + refreshed quality report.
+on:
+  schedule:
+    - cron: "40 2 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: raw-data-store
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Restore raw store
+        id: restore
+        run: |
+          mkdir -p data/raw
+          if gh release view raw-data >/dev/null 2>&1 && gh release download raw-data -p raw.tar -D . ; then
+            tar -xf raw.tar -C data/raw && echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No raw store yet - run the 'crawl' workflow first."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Update
+        if: steps.restore.outputs.ok == 'true'
+        run: python -m apw.collect --update --budget-minutes 120 --out data/raw
+      - name: Quality report
+        if: steps.restore.outputs.ok == 'true'
+        run: python -m apw.quality data/raw reports/latest
+      - name: Save raw store
+        if: steps.restore.outputs.ok == 'true' && always()
+        run: |
+          tar -cf raw.tar -C data/raw .
+          gh release upload raw-data raw.tar --clobber
+      - name: Commit report
+        if: steps.restore.outputs.ok == 'true'
+        run: |
+          git config user.name "apw-bot"
+          git config user.email "apw-bot@users.noreply.github.com"
+          git add reports/latest.md reports/latest.json
+          git diff --cached --quiet || { git commit -m "Daily report $(date -u +%F)"; git push; }

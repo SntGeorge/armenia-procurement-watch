@@ -228,3 +228,42 @@ def test_probe_reports_and_saves_nothing(server, tmp_path, monkeypatch):
     assert C.probe([7, 8], server, delay=0, log=lines.append) == 1
     assert any("tid 7: HTTP 200" in l for l in lines) and any("tid 8: HTTP 404" in l for l in lines)
     assert C.main(["--probe", "8", "--url-template", server]) == C.EXIT_PROBE_FAILED
+
+
+# ---------------------------------------------------------------- time budget and full-history plan
+
+
+def test_deadline_stops_cleanly_and_keeps_progress(server, tmp_path):
+    Handler.pages = {t: b"<html></html>" for t in range(1, 60)}
+    Handler.latency = 0.02
+    res = C.collect(1, 59, tmp_path, workers=2, deadline=time.monotonic() + 0.3, **{**kw(server), "delay": 0.02})
+    assert res["budget_reached"] == 1 and 0 < res["ok"] < 59
+    done = set(C.load_index(tmp_path))
+    res2 = C.collect(1, 59, tmp_path, workers=2, **kw(server))  # the next run continues, nothing is fetched twice
+    assert res2["skipped"] == len(done) and res2["budget_reached"] == 0
+    assert len(C.load_index(tmp_path)) == 59
+
+
+def test_full_plan_runs_segments_in_order_and_gates_the_unverified_one(server, tmp_path):
+    Handler.pages = {t: b"<html></html>" for t in list(range(1, 6)) + list(range(20, 26)) + [10]}
+    segs = [(1, 5, False), (20, 25, False), (6, 19, True)]
+    r = C.run_full(tmp_path, segments=segs, known=[10], **kw(server))
+    assert r["finished"] and r["skipped_segments"] == [] and r["counters"]["ok"] == 5 + 6 + 1
+    order = [row["tid"] for row in map(json.loads, (tmp_path / "_index.jsonl").read_text().splitlines())]
+    assert max(order[:11]) <= 25 and set(order[11:]) == set(range(6, 20))  # gated segment came last
+    again = C.run_full(tmp_path, segments=segs, known=[10], **kw(server))
+    assert again["finished"] and again["counters"]["fetched"] == 0  # nothing left to do
+
+
+def test_gated_segment_is_skipped_when_probe_fails(server, tmp_path):
+    Handler.pages = {t: b"<html></html>" for t in range(1, 4)}
+    r = C.run_full(tmp_path, segments=[(1, 3, False), (50, 60, True)], known=[55], **kw(server))
+    assert r["finished"] and r["skipped_segments"] == ["50-60"] and r["counters"]["ok"] == 3
+    assert not any(t >= 50 for t in C.load_index(tmp_path))
+
+
+def test_cli_writes_run_summary(server, tmp_path):
+    Handler.pages = {t: b"<html></html>" for t in range(1, 4)}
+    rc = C.main(["--start", "1", "--end", "3", "--out", str(tmp_path), "--url-template", server, "--workers", "1", "--budget-minutes", "5"])
+    summary = json.loads((tmp_path / "_run.json").read_text())
+    assert rc == 0 and summary["finished"] is True and summary["counters"]["ok"] == 3

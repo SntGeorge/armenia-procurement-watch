@@ -40,6 +40,12 @@ Data model: `docs/data-model.md`. Status grouping (a hypothesis to review): `doc
 
 ## Pilot findings (generated)
 
+## Running in the cloud (GitHub Actions)
+
+- `crawl` (manual): full-history crawl in chunks of up to 330 minutes; raw store lives in the private release asset `raw-data/raw.tar`; it re-dispatches itself until finished. First try it with `budget_minutes=5`.
+- `daily` (06:40 Yerevan): incremental update, refreshed `reports/latest.md/json`.
+- Both share one concurrency group so they never touch the store at the same time.
+
 <!-- pilot-findings:start -->
 1. **Coverage.** Pilot crawl of 1000 consecutive tids: 936 had a tender page, 64 returned 404 (the tid sequence has gaps). 100.0% of pages parsed with no warnings; 936 tenders, 12787 lots, 34666 bids.
 2. **Competition.** In tenders that reached an outcome (status groups evaluation and awarded), 35.96% of the 12624 lots with bids have exactly one bid, and 44.96% have exactly one bid that was not rejected. The status grouping is our hypothesis (`docs/statuses.md`). This is a risk indicator, not proof: a lot can be single-bid for ordinary reasons.
