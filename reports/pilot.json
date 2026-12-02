@@ -1,0 +1,158 @@
+{
+  "fetched_tids": 1000,
+  "http_status": {
+    "200": 936,
+    "404": 64
+  },
+  "pages_200": 936,
+  "parsed_without_crash": 936,
+  "parse_crashes": [],
+  "pages_with_warnings": 0,
+  "parsed_clean_pct": 100.0,
+  "warning_samples": [],
+  "tender_status": {
+    "Failed": 104,
+    "Finished": 270,
+    "Canceled": 15,
+    "Award": 362,
+    "Changed": 103,
+    "Accept correction rating": 19,
+    "Before accept correction": 11,
+    "Accept rating": 46,
+    "Published": 3,
+    "Նոր": 1,
+    "End bid": 2
+  },
+  "procurement_type": {
+    "Goods": 773,
+    "Services": 153,
+    "Works": 10
+  },
+  "empty_tender_fields": {
+    "publish_time": 1,
+    "bid_end_time": 1,
+    "auction_time": 1
+  },
+  "tenders": 936,
+  "lots": 12787,
+  "bids": 34666,
+  "individual_entrepreneur_bids": 3106,
+  "duplicate_codes": {
+    "codes_seen_more_than_once": 73,
+    "tenders_involved": 164
+  },
+  "odd_values": {
+    "bid_first_value_ge_10x_estimate": 4616,
+    "...of which rejected": 3816,
+    "bid_first_value_ge_1e12": 91,
+    "bid_with_zero_estimate": 67,
+    "bid_in_other_currency_than_estimate": 13,
+    "price_not_value_plus_vat": 3,
+    "duplicate_place_among_non_rejected": 0
+  },
+  "lots_with_bids": 12776,
+  "bids_per_lot": {
+    "1": 4611,
+    "2": 3010,
+    "3": 2070,
+    "4": 1137,
+    "5+": 1948
+  },
+  "single_bid_lots": 4611,
+  "single_bid_lots_pct": 36.09,
+  "lots_with_exactly_one_non_rejected_bid": 5699,
+  "lots_with_exactly_one_non_rejected_bid_pct": 44.61,
+  "lots_where_all_bids_rejected": 1898,
+  "lots_where_all_bids_rejected_pct": 14.86,
+  "tender_status_group": {
+    "failed": 104,
+    "awarded": 632,
+    "canceled": 15,
+    "superseded": 103,
+    "evaluation": 76,
+    "pre_auction": 6
+  },
+  "competed_lots_with_bids": 12624,
+  "competed_single_bid_lots": 4539,
+  "competed_single_bid_lots_pct": 35.96,
+  "competed_lots_one_non_rejected_bid": 5676,
+  "competed_lots_one_non_rejected_bid_pct": 44.96,
+  "single_bid_by_tender_status": {
+    "Accept correction rating": {
+      "lots_with_bids": 343,
+      "single_bid_lots": 96,
+      "pct": 27.99
+    },
+    "Accept rating": {
+      "lots_with_bids": 1728,
+      "single_bid_lots": 761,
+      "pct": 44.04
+    },
+    "Award": {
+      "lots_with_bids": 7834,
+      "single_bid_lots": 2483,
+      "pct": 31.7
+    },
+    "Before accept correction": {
+      "lots_with_bids": 608,
+      "single_bid_lots": 137,
+      "pct": 22.53
+    },
+    "Failed": {
+      "lots_with_bids": 152,
+      "single_bid_lots": 72,
+      "pct": 47.37
+    },
+    "Finished": {
+      "lots_with_bids": 2111,
+      "single_bid_lots": 1062,
+      "pct": 50.31
+    }
+  },
+  "distinct_buyers_normalized": 168,
+  "ambiguous_buyer_names": 3,
+  "top_buyers_by_tenders": [
+    [
+      "Yerevan Municipality",
+      54
+    ],
+    [
+      "CJSC ‘’National center of oncology named after V. A. Fanarjian’’",
+      27
+    ],
+    [
+      "GYUMRI MEDICAL CENTER CJSC",
+      27
+    ],
+    [
+      "YSU Foundation",
+      27
+    ],
+    [
+      "Office of the Prime Minister of RA",
+      25
+    ],
+    [
+      "ՀԱՅՓՈՍՏ ՓԲԸ",
+      24
+    ],
+    [
+      "Haykakan Atomayin Electrakayan CJSC",
+      23
+    ],
+    [
+      "Nork-Marash >> Medical Center CJSC",
+      21
+    ],
+    [
+      "«EREVAN» CJSC",
+      19
+    ],
+    [
+      "ՀՀ ԱՆ ԻՆՖԵԿՑԻՈՆ ՀԻՎԱՆԴՈՒԹՅՈՒՆՆԵՐԻ ԱԶԳԱՅԻՆ ԿԵՆՏՐՈՆ ՓԲԸ",
+      17
+    ]
+  ],
+  "distinct_buyers": 168,
+  "distinct_suppliers": 779
+}

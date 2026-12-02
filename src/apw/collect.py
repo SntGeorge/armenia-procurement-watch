@@ -1,0 +1,364 @@
+"""Polite collector: fetch tender detail pages by tid, save raw HTML gzipped, resume later.
+
+Rate: one shared clock for all workers (request starts >= ``delay`` s apart, 1.5 s minimum),
+so 2 workers only overlap the waiting for responses. AutoThrottle backs off on errors/slow
+responses. ``--update`` = daily mode (new tids + re-check tenders that can still change).
+
+Only the public detail page is fetched (never the linked ZIP/DOC/PDF files).
+Rules (see CLAUDE.md): <= 1 request per 1.5-2 s, User-Agent with contact, exponential
+backoff on errors, stop on repeated errors or on 403/429. HTTP 404 is normal: the
+site has big gaps in the tid sequence, so it is recorded and not retried.
+
+Output in ``out_dir`` (git-ignored ``data/raw/``):
+  <tid>.html.gz   body of every 200 response
+  _index.jsonl    one line per processed tid: tid, http status, final url, bytes, fetched_at
+  _state.json     last processed tid (informational; resume uses the index)
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import os
+import queue
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+
+URL_TEMPLATE = "https://eauction.armeps.am/en/public/tender_details/by_title/1/tid/{tid}/"
+USER_AGENT = "armenia-procurement-watch/0.1 (research; https://github.com/SntGeorge)"
+MIN_DELAY = 1.5  # seconds between requests, enforced by the CLI
+MAX_RETRIES = 4  # per tid, for network errors and 5xx
+MAX_CONSECUTIVE_FAILURES = 5  # tids in a row that failed after all retries -> stop
+FATAL_STATUSES = {401, 403, 407, 429}  # someone is telling us to stop: stop
+
+
+class StopCollecting(Exception):
+    """Raised when the site asks us to stop (``fatal``: 401/403/429) or keeps failing (transient)."""
+
+    def __init__(self, message: str, fatal: bool = False) -> None:
+        super().__init__(message)
+        self.fatal = fatal
+
+
+EXIT_OK, EXIT_TRANSIENT, EXIT_FATAL, EXIT_PROBE_FAILED = 0, 1, 3, 4
+
+
+def fetch(url: str, timeout: float = 60.0) -> tuple[int, str, bytes]:
+    """-> (http status, final url after redirects, body). Raises URLError on network problems."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Language": "en"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.geturl(), resp.read()
+    except urllib.error.HTTPError as e:
+        return e.code, url, b""
+
+
+def load_index(out_dir: Path) -> dict[int, dict]:
+    path = out_dir / "_index.jsonl"
+    done: dict[int, dict] = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                row = json.loads(line)
+                done[row["tid"]] = row
+    return done
+
+
+class RateLimiter:
+    """One shared start-to-start clock for all workers: request starts are >= ``interval`` s apart.
+
+    Measured from the START of each request (a slow response does not add idle time), and shared,
+    so two workers never double the request rate: they only overlap the waiting for responses.
+    """
+
+    def __init__(self, interval: float, clock: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], None] = time.sleep) -> None:
+        self.interval = interval
+        self._clock, self._sleep = clock, sleep
+        self._lock = threading.Lock()
+        self._next = 0.0
+
+    def acquire(self) -> None:
+        with self._lock:
+            now = self._clock()
+            start = max(now, self._next)
+            self._next = start + self.interval
+        if start > now:
+            self._sleep(start - now)
+
+
+class AutoThrottle:
+    """Slows down when the site struggles, speeds back up (never above the base rate) when it is fine."""
+
+    SLOW_SECONDS = 10.0  # a response slower than this counts as pressure
+    GOOD_STREAK = 40  # this many good responses in a row -> relax a little
+
+    def __init__(self, limiter: RateLimiter, base: float, max_interval: float = 10.0,
+                 log: Callable[[str], None] = print) -> None:
+        self.limiter, self.base, self.max_interval, self._log = limiter, base, max_interval, log
+        self._lock = threading.Lock()
+        self._good = 0
+
+    def record(self, ok: bool, latency: float) -> None:
+        with self._lock:
+            if not ok or latency > self.SLOW_SECONDS:
+                self._good = 0
+                factor = 2.0 if not ok else 1.5
+                new = min(self.max_interval, self.limiter.interval * factor)
+                if new > self.limiter.interval:
+                    self._log(f"  throttle: interval {self.limiter.interval:.1f}s -> {new:.1f}s ({'error' if not ok else 'slow response'})")
+                    self.limiter.interval = new
+                return
+            self._good += 1
+            if self._good >= self.GOOD_STREAK and self.limiter.interval > self.base:
+                self._good = 0
+                new = max(self.base, self.limiter.interval * 0.75)
+                self._log(f"  throttle: interval {self.limiter.interval:.1f}s -> {new:.1f}s (site is fine)")
+                self.limiter.interval = new
+
+
+def _fetch_with_retries(url: str, limiter: RateLimiter, throttle: AutoThrottle, sleep: Callable[[float], None],
+                        backoff: float, log, stop: threading.Event) -> tuple[int, str, bytes]:
+    last_err = "unknown"
+    for attempt in range(MAX_RETRIES + 1):
+        if stop.is_set():
+            raise OSError("stopped")
+        limiter.acquire()
+        t0 = time.monotonic()
+        try:
+            status, final, body = fetch(url)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+            throttle.record(False, time.monotonic() - t0)
+            last_err = f"network error: {e}"
+        else:
+            if status in FATAL_STATUSES:
+                raise StopCollecting(f"HTTP {status} for {url}: the site asks us to stop", fatal=True)
+            throttle.record(status < 500, time.monotonic() - t0)
+            if status < 500:
+                return status, final, body  # 200, 404, other 4xx: final answers
+            last_err = f"HTTP {status}"
+        if attempt < MAX_RETRIES:
+            wait = backoff * (2**attempt)
+            log(f"  retry {attempt + 1}/{MAX_RETRIES} in {wait:.0f}s ({last_err})")
+            sleep(wait)
+    raise OSError(last_err)
+
+
+def collect_tids(
+    tids: list[int],
+    out_dir: str | Path,
+    *,
+    url_template: str = URL_TEMPLATE,
+    delay: float = MIN_DELAY,
+    workers: int = 1,
+    force: bool = False,
+    backoff: float = 5.0,
+    sleep: Callable[[float], None] = time.sleep,
+    log: Callable[[str], None] = print,
+) -> dict[str, int]:
+    """Fetch the given tids (skipping those already in the index unless ``force``). Returns counters.
+
+    ``delay`` is the global minimum time between request STARTS across all ``workers``.
+    """
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    done = load_index(out)
+    counters = {"fetched": 0, "ok": 0, "not_found": 0, "other": 0, "skipped": 0, "failed": 0}
+    todo: queue.Queue[int] = queue.Queue()
+    for tid in tids:
+        if tid in done and not force:
+            counters["skipped"] += 1
+        else:
+            todo.put(tid)
+    limiter = RateLimiter(delay, sleep=sleep)
+    throttle = AutoThrottle(limiter, base=delay, log=log)
+    stop = threading.Event()
+    lock = threading.Lock()  # guards counters, the index file and the failure streak
+    state = {"consecutive_failures": 0, "error": None}
+    index = (out / "_index.jsonl").open("a", encoding="utf-8")
+
+    def process(tid: int) -> None:
+        try:
+            status, final, body = _fetch_with_retries(url_template.format(tid=tid), limiter, throttle, sleep, backoff, log, stop)
+        except StopCollecting as e:
+            with lock:
+                state["error"] = state["error"] or e
+            stop.set()
+            return
+        except OSError as e:
+            with lock:
+                if stop.is_set():
+                    return
+                counters["failed"] += 1
+                state["consecutive_failures"] += 1
+                log(f"tid {tid}: FAILED after retries ({e}); not recorded, will be retried on the next run")
+                if state["consecutive_failures"] >= MAX_CONSECUTIVE_FAILURES:
+                    state["error"] = StopCollecting(f"{state['consecutive_failures']} tids in a row failed, last: {e}")
+                    stop.set()
+            return
+        if status == 200:
+            tmp = out / f"{tid}.html.gz.{threading.get_ident()}.tmp"
+            tmp.write_bytes(gzip.compress(body, 9, mtime=0))
+            os.replace(tmp, out / f"{tid}.html.gz")
+        row = {"tid": tid, "status": status, "url": final, "bytes": len(body),
+               "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        with lock:
+            state["consecutive_failures"] = 0
+            counters["fetched"] += 1
+            counters["ok" if status == 200 else "not_found" if status == 404 else "other"] += 1
+            index.write(json.dumps(row, ensure_ascii=False) + "\n")
+            index.flush()
+            if counters["fetched"] % 25 == 0:
+                (out / "_state.json").write_text(json.dumps({"last_tid": tid}), encoding="utf-8")
+                log(f"tid {tid}: {counters}")
+
+    def worker() -> None:
+        while not stop.is_set():
+            try:
+                tid = todo.get_nowait()
+            except queue.Empty:
+                return
+            process(tid)
+
+    threads = [threading.Thread(target=worker, daemon=True) for _ in range(max(1, workers))]
+    try:
+        for t in threads:
+            t.start()
+        for t in threads:
+            while t.is_alive():
+                t.join(0.2)
+    except KeyboardInterrupt:
+        stop.set()
+        for t in threads:
+            t.join()
+        index.close()
+        raise
+    index.close()
+    if state["error"]:
+        raise state["error"]
+    if tids:
+        (out / "_state.json").write_text(json.dumps({"last_tid": max(tids)}), encoding="utf-8")
+    return counters
+
+
+def collect(start: int, end: int, out_dir: str | Path, **kw) -> dict[str, int]:
+    """Fetch tids start..end inclusive, skipping those already in the index."""
+    return collect_tids(list(range(start, end + 1)), out_dir, **kw)
+
+
+# ---- incremental update ----------------------------------------------------------------
+
+RECHECK_AWARD_DAYS = 30  # an Award tender may still turn into something else shortly after the auction
+NEW_TID_BATCH = 50
+NEW_TID_TAIL = 100  # stop looking for new tids after this many consecutive tids with no page
+
+
+def tids_to_recheck(out_dir: str | Path, now: datetime | None = None) -> list[int]:
+    """Saved pages whose tender can still change: non-final status, or Award shortly after the auction."""
+    from apw.parse import parse_file  # local import: parse needs selectolax, plain fetching does not
+    from apw.statuses import is_final
+
+    out = Path(out_dir)
+    now = now or datetime.now()
+    result = []
+    for tid, row in sorted(load_index(out).items()):
+        if row["status"] != 200 or not (out / f"{tid}.html.gz").exists():
+            continue
+        t = parse_file(out / f"{tid}.html.gz").tender
+        recent_award = (t.status == "Award" and t.auction_time is not None
+                        and (now - t.auction_time).days <= RECHECK_AWARD_DAYS)
+        if not is_final(t.status) or recent_award:
+            result.append(tid)
+    return result
+
+
+def update(out_dir: str | Path, *, now: datetime | None = None, **kw) -> dict[str, int]:
+    """Daily mode: (1) look for new tids after the highest one seen, (2) re-fetch tenders that can still change."""
+    out = Path(out_dir)
+    log = kw.get("log", print)
+    known = load_index(out)
+    if not known:
+        raise StopCollecting("empty index: run a full collect first (--start/--end)")
+    total = {"fetched": 0, "ok": 0, "not_found": 0, "other": 0, "skipped": 0, "failed": 0, "rechecked": 0, "new_pages": 0}
+
+    def add(c):
+        for k, v in c.items():
+            total[k] += v
+
+    next_tid = max(known) + 1
+    empty_run = 0
+    while empty_run < NEW_TID_TAIL:
+        batch = list(range(next_tid, next_tid + NEW_TID_BATCH))
+        c = collect_tids(batch, out, **kw)
+        add(c)
+        total["new_pages"] += c["ok"]
+        empty_run = 0 if c["ok"] else empty_run + NEW_TID_BATCH
+        next_tid += NEW_TID_BATCH
+    again = tids_to_recheck(out, now)
+    log(f"update: {total['new_pages']} new pages; re-checking {len(again)} tenders that can still change")
+    c = collect_tids(again, out, force=True, **kw)
+    add(c)
+    total["rechecked"] = len(again)
+    return total
+
+
+def probe(tids: list[int], url_template: str = URL_TEMPLATE, delay: float = MIN_DELAY, log=print) -> int:
+    """Request a few tids that are known to exist; print what happens. Nothing is saved. -> #pages with HTTP 200."""
+    ok = 0
+    for i, tid in enumerate(tids):
+        if i:
+            time.sleep(delay)
+        try:
+            status, final, body = fetch(url_template.format(tid=tid))
+        except OSError as e:
+            log(f"probe tid {tid}: network error {e}")
+            continue
+        log(f"probe tid {tid}: HTTP {status} {final} ({len(body)} bytes)")
+        ok += status == 200
+    return ok
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description="Polite collector for eauction.armeps.am tender pages")
+    p.add_argument("--start", type=int)
+    p.add_argument("--end", type=int)
+    p.add_argument("--update", action="store_true", help="daily mode: new tids + re-check tenders that can still change")
+    p.add_argument("--out", default="data/raw")
+    p.add_argument("--delay", type=float, default=1.5,
+                   help=f"global seconds between request STARTS, all workers together (min {MIN_DELAY})")
+    p.add_argument("--probe", type=int, nargs="+", metavar="TID", help="only request these tids, save nothing; exit 4 if none is HTTP 200")
+    p.add_argument("--url-template", default=URL_TEMPLATE, help="advanced: a mirror or a test server")
+    p.add_argument("--workers", type=int, default=2, help="parallel connections sharing the one rate limit (1-4)")
+    args = p.parse_args(argv)
+    if args.delay < MIN_DELAY:
+        p.error(f"--delay must be >= {MIN_DELAY} (polite scraping rule)")
+    if not 1 <= args.workers <= 4:
+        p.error("--workers must be between 1 and 4")
+    if args.probe:
+        return EXIT_OK if probe(args.probe, args.url_template, args.delay) else EXIT_PROBE_FAILED
+    if not args.update and (args.start is None or args.end is None):
+        p.error("give --start and --end, or --update")
+    try:
+        if args.update:
+            counters = update(args.out, delay=args.delay, workers=args.workers, url_template=args.url_template)
+        else:
+            counters = collect(args.start, args.end, args.out, delay=args.delay, workers=args.workers, url_template=args.url_template)
+    except StopCollecting as e:
+        print(f"STOPPED ({'site asked us to stop' if e.fatal else 'repeated errors'}): {e}. "
+              "Progress is saved; run the same command again to resume.")
+        return EXIT_FATAL if e.fatal else EXIT_TRANSIENT
+    except KeyboardInterrupt:
+        print("Interrupted. Progress is saved; run the same command again to resume.")
+        return 130
+    print(f"done: {counters}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,1 +1,47 @@
 # armenia-procurement-watch
+
+An open dataset of Armenian public e-auctions (eauction.armeps.am) with integrity red flags.
+Work in progress: stage 2 (pilot crawl). See `ROADMAP.md`. A flag is a risk indicator, not proof of wrongdoing.
+
+## Run it
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+pytest                                                     # offline: parser, collector, reports
+
+python -m apw.parse tests/fixtures reports/sample          # saved sample pages -> CSV for a human check
+python -m apw.collect --start 48000 --end 48999            # crawl a range -> data/raw/ (git-ignored), resumable
+python -m apw.collect --update                             # daily mode: new tids + tenders that can still change
+python -m apw.quality data/raw reports/pilot README.md     # report (+ regenerate the findings below)
+python -m apw.buyers data/raw reports/buyers_review.md     # buyer names: ambiguous ones and likely duplicates
+```
+
+Rate rule: request starts are at least 1.5 s apart **in total** (`--delay`), however many workers (`--workers`, default 2)
+run; extra workers only overlap the waiting for responses. The collector slows itself down on errors and slow
+responses, stops on HTTP 403/429, and resumes from `data/raw/_index.jsonl`.
+
+### Unattended runs
+1. **GitHub Actions**: it is not known yet whether the runners can reach the site (the site is sometimes unreachable).
+   Check once: push, then Actions -> `site-check` -> Run workflow. It makes one request and prints a verdict.
+2. **Full history on your own machine**, in the background (survives closing the terminal, resumes on restart):
+   `./scripts/run_full_crawl.sh`, follow with `tail -f logs/full_crawl.log`, stop with `./scripts/run_full_crawl.sh --stop`.
+3. **Daily update on a Mac**: `./scripts/install_launchd.sh` (06:40 daily; runs at wake-up if the Mac was asleep),
+   remove with `./scripts/install_launchd.sh --remove`. Log: `logs/daily.log`, latest report: `reports/latest.md`.
+
+All numbers in reports are produced by code (`src/apw/quality.py`); none are typed by hand.
+Data model: `docs/data-model.md`. Status grouping (a hypothesis to review): `docs/statuses.md`.
+
+## Что это (по-русски)
+
+Открытый набор данных по государственным электронным аукционам Армении и индикаторы рисков
+(один участник, «бросовые» ставки и т. п.). Индикатор риска не доказывает нарушение.
+Команды запуска см. выше; результаты пилотного обхода появятся в `reports/pilot.md`.
+
+## Pilot findings (generated)
+
+<!-- pilot-findings:start -->
+1. **Coverage.** Pilot crawl of 1000 consecutive tids: 936 had a tender page, 64 returned 404 (the tid sequence has gaps). 100.0% of pages parsed with no warnings; 936 tenders, 12787 lots, 34666 bids.
+2. **Competition.** In tenders that reached an outcome (status groups evaluation and awarded), 35.96% of the 12624 lots with bids have exactly one bid, and 44.96% have exactly one bid that was not rejected. The status grouping is our hypothesis (`docs/statuses.md`). This is a risk indicator, not proof: a lot can be single-bid for ordinary reasons.
+3. **Very high first bids are common.** 4616 of 34666 bids (13.32%) have a first bid at least 10x the estimate; 3816 of those were rejected. The first bid is placed before the live auction, so a decoy flag must not rely on it alone.
+<!-- pilot-findings:end -->

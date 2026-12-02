@@ -1,0 +1,38 @@
+# One-off check: can GitHub's runners reach eauction.armeps.am at all?
+# Run it by hand: Actions tab -> site-check -> Run workflow. It makes ONE request for ONE public page.
+name: site-check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Request one tender page
+        run: |
+          set +e
+          UA="armenia-procurement-watch/0.1 (research; https://github.com/SntGeorge)"
+          URL="https://eauction.armeps.am/en/public/tender_details/by_title/1/tid/48500/"
+          {
+            echo "### eauction.armeps.am from GitHub Actions"
+            echo
+            echo "DNS: $(getent hosts eauction.armeps.am | head -1 || echo 'no answer')"
+          } >> "$GITHUB_STEP_SUMMARY"
+          result=$(curl -sS -L --max-redirs 3 -m 60 -A "$UA" -o page.html \
+            -w "%{http_code} %{url_effective} %{size_download} bytes %{time_total}s" "$URL" 2> curl_err.txt)
+          rc=$?
+          code="${result%% *}"
+          is_tender=$(grep -c 'class="de_t">Code' page.html 2>/dev/null)
+          {
+            echo "curl exit code: $rc"
+            echo "result: $result"
+            echo "looks like a tender page: $([ "${is_tender:-0}" -ge 1 ] && echo yes || echo no)"
+            echo "curl stderr: $(head -c 300 curl_err.txt)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ] || [ "$code" != "200" ] || [ "${is_tender:-0}" -lt 1 ]; then
+            echo "VERDICT: NOT reachable from GitHub Actions - run the crawl on your own machine." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "VERDICT: reachable from GitHub Actions." | tee -a "$GITHUB_STEP_SUMMARY"

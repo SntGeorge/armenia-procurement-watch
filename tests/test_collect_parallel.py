@@ -1,0 +1,230 @@
+from __future__ import annotations
+
+import gzip
+import json
+import shutil
+import threading
+import time
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from apw import collect as C
+
+PILOT = Path(__file__).parent / "fixtures" / "pilot"
+
+
+# ---------------------------------------------------------------- rate limiter and throttle
+
+
+class FakeTime:
+    def __init__(self):
+        self.t = 0.0
+        self.sleeps: list[float] = []
+
+    def clock(self):
+        return self.t
+
+    def sleep(self, s):
+        self.sleeps.append(s)
+        self.t += s
+
+
+def test_limiter_spaces_request_starts_by_the_interval():
+    ft = FakeTime()
+    lim = C.RateLimiter(1.5, clock=ft.clock, sleep=ft.sleep)
+    starts = []
+    for _ in range(4):
+        lim.acquire()
+        starts.append(ft.t)
+    assert starts == [0.0, 1.5, 3.0, 4.5]
+
+
+def test_limiter_counts_from_request_start_not_from_its_end():
+    """A request that itself took 1 s only needs 0.5 s more of waiting (interval 1.5)."""
+    ft = FakeTime()
+    lim = C.RateLimiter(1.5, clock=ft.clock, sleep=ft.sleep)
+    lim.acquire()
+    ft.t += 1.0  # the response took 1 s
+    lim.acquire()
+    assert ft.sleeps == [0.5]
+
+
+def test_limiter_is_shared_between_threads():
+    lim = C.RateLimiter(0.05)
+    starts: list[float] = []
+    lock = threading.Lock()
+
+    def work():
+        for _ in range(4):
+            lim.acquire()
+            with lock:
+                starts.append(time.monotonic())
+
+    ts = [threading.Thread(target=work) for _ in range(2)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    starts.sort()
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    assert len(starts) == 8 and min(gaps) >= 0.04  # 8 starts in total, never closer than ~the interval
+
+
+def test_autothrottle_backs_off_on_errors_and_recovers_but_not_below_base():
+    lim = C.RateLimiter(1.5)
+    th = C.AutoThrottle(lim, base=1.5, max_interval=10.0, log=lambda *_: None)
+    th.record(False, 0.1)
+    assert lim.interval == 3.0
+    for _ in range(5):
+        th.record(False, 0.1)
+    assert lim.interval == 10.0  # capped
+    for _ in range(C.AutoThrottle.GOOD_STREAK):
+        th.record(True, 0.1)
+    assert 1.5 < lim.interval < 10.0
+    for _ in range(C.AutoThrottle.GOOD_STREAK * 10):
+        th.record(True, 0.1)
+    assert lim.interval == 1.5  # back to the base rate, never faster
+
+
+def test_autothrottle_slow_responses_count_as_pressure():
+    lim = C.RateLimiter(2.0)
+    th = C.AutoThrottle(lim, base=2.0, log=lambda *_: None)
+    th.record(True, C.AutoThrottle.SLOW_SECONDS + 1)
+    assert lim.interval == 3.0
+
+
+# ---------------------------------------------------------------- two workers against a local server
+
+
+class Handler(BaseHTTPRequestHandler):
+    pages: dict[int, bytes] = {}
+    hits: dict[int, int] = {}
+    active = 0
+    max_active = 0
+    lock = threading.Lock()
+    forbidden_from: int | None = None
+    latency = 0.0
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        tid = int(self.path.rstrip("/").split("/")[-1])
+        cls = Handler
+        cls.hits[tid] = cls.hits.get(tid, 0) + 1
+        with cls.lock:
+            cls.active += 1
+            cls.max_active = max(cls.max_active, cls.active)
+        try:
+            time.sleep(cls.latency)
+            if cls.forbidden_from is not None and tid >= cls.forbidden_from:
+                self.send_response(403); self.end_headers(); return
+            body = cls.pages.get(tid)
+            if body is None:
+                self.send_response(404); self.end_headers(); return
+            self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
+            self.wfile.write(body)
+        finally:
+            with cls.lock:
+                cls.active -= 1
+
+
+@pytest.fixture()
+def server():
+    Handler.pages, Handler.active, Handler.max_active, Handler.hits = {}, 0, 0, {}
+    Handler.forbidden_from, Handler.latency = None, 0.0
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_port}/tid/{{tid}}/"
+    srv.shutdown()
+
+
+def kw(template, **extra):
+    return dict(url_template=template, delay=0, backoff=0.01, sleep=lambda s: time.sleep(min(s, 0.01)), log=lambda *_: None, **extra)
+
+
+def test_two_workers_overlap_requests_and_store_every_page_once(server, tmp_path):
+    Handler.pages = {t: f"<html>{t}</html>".encode() for t in range(1, 13)}
+    Handler.latency = 0.05
+    res = C.collect(1, 12, tmp_path, workers=2, **kw(server))
+    assert res["ok"] == 12 and res["failed"] == 0
+    assert Handler.max_active == 2  # both connections were in use at the same time
+    index = [json.loads(l) for l in (tmp_path / "_index.jsonl").read_text().splitlines()]
+    assert sorted(r["tid"] for r in index) == list(range(1, 13))  # no tid twice, none missing
+    assert all(gzip.decompress((tmp_path / f"{t}.html.gz").read_bytes()) == f"<html>{t}</html>".encode() for t in range(1, 13))
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_403_stops_all_workers(server, tmp_path):
+    Handler.pages = {t: b"<html></html>" for t in range(1, 200)}
+    Handler.forbidden_from = 6
+    with pytest.raises(C.StopCollecting, match="403"):
+        C.collect(1, 199, tmp_path, workers=2, **kw(server))
+    assert Handler.max_active <= 2
+    assert len(C.load_index(tmp_path)) < 20  # it stopped early, it did not walk through all 199 tids
+
+
+def test_cli_worker_and_delay_limits():
+    with pytest.raises(SystemExit):
+        C.main(["--start", "1", "--end", "2", "--workers", "9"])
+    with pytest.raises(SystemExit):
+        C.main(["--start", "1", "--end", "2", "--delay", "1.0"])
+    with pytest.raises(SystemExit):
+        C.main([])  # needs --start/--end or --update
+
+
+# ---------------------------------------------------------------- update mode
+
+
+def test_update_finds_new_tids_and_rechecks_only_tenders_that_can_change(server, tmp_path):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    # tid 1: End bid (can change); tid 2: Failed (final); tid 3: Award with an old auction (settled)
+    for tid, src in ((1, "48961"), (2, "48484"), (3, "48230")):
+        shutil.copy(PILOT / f"{src}.html.gz", raw / f"{tid}.html.gz")
+    (raw / "_index.jsonl").write_text("\n".join(
+        json.dumps({"tid": t, "status": 200, "url": "u", "bytes": 1, "fetched_at": "t"}) for t in (1, 2, 3)) + "\n", encoding="utf-8")
+    final_page = gzip.decompress((PILOT / "48484.html.gz").read_bytes())  # a real page with final status Failed
+    Handler.pages = {1: b"<html>tid 1 changed</html>", 4: final_page, 5: final_page}
+
+    now = datetime(2027, 6, 1)  # long after every auction date in the fixtures
+    res = C.update(raw, now=now, **kw(server, workers=2))
+    assert res["new_pages"] == 2 and res["rechecked"] == 1
+    assert gzip.decompress((raw / "1.html.gz").read_bytes()) == b"<html>tid 1 changed</html>"
+    assert (raw / "4.html.gz").exists() and (raw / "5.html.gz").exists()
+    assert Handler.hits.get(2, 0) == 0 and Handler.hits.get(3, 0) == 0  # final / settled tenders were not fetched again
+    idx = C.load_index(raw)
+    assert idx[4]["status"] == 200 and 6 in idx  # the search for new tids ended on 404s
+
+
+def test_recent_award_is_rechecked_for_a_while(tmp_path):
+    raw = tmp_path
+    shutil.copy(PILOT / "48230.html.gz", raw / "3.html.gz")
+    (raw / "_index.jsonl").write_text(json.dumps({"tid": 3, "status": 200, "url": "u", "bytes": 1, "fetched_at": "t"}) + "\n")
+    from apw.parse import parse_file
+
+    auction = parse_file(raw / "3.html.gz").tender.auction_time
+    assert C.tids_to_recheck(raw, now=auction) == [3]  # on the auction day: re-check
+    assert C.tids_to_recheck(raw, now=datetime(auction.year + 1, 1, 1)) == []  # a year later: settled
+
+
+def test_update_on_empty_index_refuses(tmp_path):
+    with pytest.raises(C.StopCollecting, match="empty index"):
+        C.update(tmp_path)
+
+
+def test_exit_codes_distinguish_fatal_from_transient(server, tmp_path, capsys):
+    Handler.pages = {t: b"<html></html>" for t in range(1, 50)}
+    Handler.forbidden_from = 3
+    rc = C.main(["--start", "1", "--end", "20", "--out", str(tmp_path / "a"), "--url-template", server, "--delay", "1.5", "--workers", "1"])
+    assert rc == C.EXIT_FATAL and "asked us to stop" in capsys.readouterr().out
+
+
+def test_probe_reports_and_saves_nothing(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(C.time, "sleep", lambda s: None)
+    Handler.pages = {7: b"<html></html>"}
+    lines: list[str] = []
+    assert C.probe([7, 8], server, delay=0, log=lines.append) == 1
+    assert any("tid 7: HTTP 200" in l for l in lines) and any("tid 8: HTTP 404" in l for l in lines)
+    assert C.main(["--probe", "8", "--url-template", server]) == C.EXIT_PROBE_FAILED
