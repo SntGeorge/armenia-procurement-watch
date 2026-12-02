@@ -1,12 +1,13 @@
 name: crawl
 
 # Full-history crawl of eauction.armeps.am in chunks. Each run stops cleanly before the 6 h job limit,
-# saves progress to a private release asset (raw-data/raw.tar) and starts the next chunk by itself.
+# saves progress to the release asset raw-data/raw.tar and starts the next chunk by itself.
+# A run with budget_minutes < 60 is a test run: it never starts a follow-up run.
 on:
   workflow_dispatch:
     inputs:
       budget_minutes:
-        description: "Minutes of crawling in this run (max ~330)"
+        description: "Minutes of crawling in this run (max ~330; below 60 = test run, no continuation)"
         default: "330"
 
 permissions:
@@ -25,43 +26,43 @@ jobs:
       PYTHONPATH: src
       GH_TOKEN: ${{ github.token }}
       BUDGET: ${{ github.event.inputs.budget_minutes || '330' }}
+      CHUNK_MINUTES: "330"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
       - name: Restore raw store
-        run: |
-          mkdir -p data/raw
-          if gh release view raw-data >/dev/null 2>&1 && gh release download raw-data -p raw.tar -D . ; then
-            tar -xf raw.tar -C data/raw && echo "restored $(wc -l < data/raw/_index.jsonl) indexed tids"
-          else
-            echo "no raw store yet, starting from scratch"
-          fi
+        run: scripts/store.sh restore || echo "starting from scratch"
       - name: Crawl
         id: crawl
         continue-on-error: true
         run: python -m apw.collect --full --budget-minutes "$BUDGET" --out data/raw
-      - name: Save raw store
-        if: always()
-        run: |
-          [ -d data/raw ] && [ -f data/raw/_index.jsonl ] || { echo "nothing to save"; exit 0; }
-          tar -cf raw.tar -C data/raw .
-          gh release view raw-data >/dev/null 2>&1 || gh release create raw-data --title "raw-data (private crawl store)" --notes "Gzipped raw HTML store. Not for publication."
-          gh release upload raw-data raw.tar --clobber
-      - name: Continue in a new run if budget ran out
+      - name: Summary and completion marker
+        id: state
         if: steps.crawl.outcome == 'success'
         run: |
-          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json; s=json.load(open("data/raw/_run.json")); print("```json"); print(json.dumps(s,indent=2)); print("```")
+          python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, pathlib
+          s = json.load(open("data/raw/_run.json"))
+          print("```json"); print(json.dumps(s, indent=2)); print("```")
+          if s["finished"]:
+              pathlib.Path("data/raw/_full_done").write_text("full history crawled\n")
+          pathlib.Path("more.txt").write_text("yes" if (not s["finished"] and s.get("budget_reached")) else "no")
           PY
-          if python -c "import json,sys; s=json.load(open('data/raw/_run.json')); sys.exit(0 if (not s['finished'] and s.get('budget_reached')) else 1)"; then
-            gh workflow run crawl.yml -f budget_minutes="$BUDGET"
-            echo "next chunk dispatched"
+      - name: Save raw store
+        if: always()
+        run: scripts/store.sh save
+      - name: Continue in a new run if more is left
+        if: steps.crawl.outcome == 'success' && steps.state.outcome == 'success'
+        run: |
+          if [ "$(cat more.txt)" = "yes" ] && [ "${BUDGET%.*}" -ge 60 ]; then
+            gh workflow run crawl.yml -f budget_minutes="$CHUNK_MINUTES"
+            echo "next chunk dispatched ($CHUNK_MINUTES min)"
           else
-            echo "crawl finished or stopped; no further dispatch"
+            echo "no follow-up run (finished, or test run with budget $BUDGET)"
           fi
       - name: Fail if the crawl stopped on errors
         if: steps.crawl.outcome == 'failure'
-        run: echo "collector stopped (site errors / blocking). See log; progress is saved." && exit 1
+        run: echo "collector stopped (site errors or blocking); progress is saved" && exit 1

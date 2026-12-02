@@ -21,19 +21,18 @@ jobs:
       PYTHONPATH: src
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
-      - name: Restore raw store
+      - name: Restore raw store (only after the full crawl is complete)
         id: restore
         run: |
-          mkdir -p data/raw
-          if gh release view raw-data >/dev/null 2>&1 && gh release download raw-data -p raw.tar -D . ; then
-            tar -xf raw.tar -C data/raw && echo "ok=true" >> "$GITHUB_OUTPUT"
+          if scripts/store.sh restore && [ -f data/raw/_full_done ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::No raw store yet - run the 'crawl' workflow first."
+            echo "::notice::Full crawl not finished yet (or no store) - daily update skipped."
             echo "ok=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Update
@@ -44,9 +43,7 @@ jobs:
         run: python -m apw.quality data/raw reports/latest
       - name: Save raw store
         if: steps.restore.outputs.ok == 'true' && always()
-        run: |
-          tar -cf raw.tar -C data/raw .
-          gh release upload raw-data raw.tar --clobber
+        run: scripts/store.sh save
       - name: Commit report
         if: steps.restore.outputs.ok == 'true'
         run: |
