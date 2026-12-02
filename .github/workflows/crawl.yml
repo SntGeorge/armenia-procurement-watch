@@ -9,6 +9,10 @@ on:
       budget_minutes:
         description: "Minutes of crawling in this run (max ~330; below 60 = test run, no continuation)"
         default: "330"
+      fresh_start:
+        description: "Allow starting from an empty store (only for the very first run)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -27,6 +31,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       BUDGET: ${{ github.event.inputs.budget_minutes || '330' }}
       CHUNK_MINUTES: "330"
+      FRESH_START: ${{ github.event.inputs.fresh_start || 'false' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -34,7 +39,15 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt
       - name: Restore raw store
-        run: scripts/store.sh restore || echo "starting from scratch"
+        run: |
+          if ! scripts/store.sh restore; then
+            if [ "$FRESH_START" = "true" ]; then
+              scripts/store.sh fresh
+            else
+              echo "::error::Could not restore the raw store. Refusing to start from scratch (rerun with fresh_start=true only for the very first run)."
+              exit 1
+            fi
+          fi
       - name: Crawl
         id: crawl
         continue-on-error: true
@@ -47,6 +60,10 @@ jobs:
           import json, pathlib
           s = json.load(open("data/raw/_run.json"))
           print("```json"); print(json.dumps(s, indent=2)); print("```")
+          ok, el = s["counters"].get("ok", 0), s.get("elapsed_s", 0)
+          if ok and el:
+              rate = ok / (el / 60)
+              print(f"Speed: {rate:.1f} pages/min in this run; ~{(49200-33000+4000)/rate/60:.0f} h for ~20k pages at this rate")
           if s["finished"]:
               pathlib.Path("data/raw/_full_done").write_text("full history crawled\n")
           pathlib.Path("more.txt").write_text("yes" if (not s["finished"] and s.get("budget_reached")) else "no")

@@ -354,7 +354,9 @@ def update(out_dir: str | Path, *, now: datetime | None = None, **kw) -> dict[st
 
 # (start, end, needs_probe). The middle range gave only 404 in our first probes although the site lists tids
 # there, so it goes last and is only crawled if some tid that the site lists as existing answers HTTP 200.
-DEFAULT_SEGMENTS: list[tuple[int, int, bool]] = [(1, 4000, False), (33000, 49200, False), (4001, 32999, True)]
+# Recent tids first: they matter most for the analysis and were fast in the pilot. The first 30 old tids already
+# took ~10-20 s per page in Actions, so the old ranges go after them.
+DEFAULT_SEGMENTS: list[tuple[int, int, bool]] = [(33000, 49200, False), (1, 4000, False), (4001, 32999, True)]
 KNOWN_TIDS = [22061, 14417, 18033, 23035, 20501, 25520]
 
 
@@ -430,6 +432,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.budget_minutes is not None:
         common["deadline"] = time.monotonic() + args.budget_minutes * 60
     summary_path = Path(args.out) / "_run.json"
+    started = time.monotonic()
     try:
         if args.full:
             result = run_full(args.out, **common)
@@ -441,6 +444,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             counters = collect(args.start, args.end, args.out, **common)
             summary = {"mode": "range", "finished": not counters["budget_reached"], "budget_reached": bool(counters["budget_reached"]), "counters": counters}
+        summary["elapsed_s"] = round(time.monotonic() - started)
         summary_path.parent.mkdir(parents=True, exist_ok=True)
         summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     except StopCollecting as e:
