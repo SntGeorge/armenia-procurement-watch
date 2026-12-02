@@ -1,0 +1,66 @@
+name: crawl
+
+# Full-history crawl of eauction.armeps.am in chunks. Each run stops cleanly before the 6 h job limit,
+# saves progress to a private release asset (raw-data/raw.tar) and starts the next chunk by itself.
+on:
+  workflow_dispatch:
+    inputs:
+      budget_minutes:
+        description: "Minutes of crawling in this run (max ~330)"
+        default: "330"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: raw-data-store
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUDGET: ${{ github.event.inputs.budget_minutes || '330' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Restore raw store
+        run: |
+          mkdir -p data/raw
+          if gh release view raw-data >/dev/null 2>&1 && gh release download raw-data -p raw.tar -D . ; then
+            tar -xf raw.tar -C data/raw && echo "restored $(wc -l < data/raw/_index.jsonl) indexed tids"
+          else
+            echo "no raw store yet, starting from scratch"
+          fi
+      - name: Crawl
+        id: crawl
+        continue-on-error: true
+        run: python -m apw.collect --full --budget-minutes "$BUDGET" --out data/raw
+      - name: Save raw store
+        if: always()
+        run: |
+          [ -d data/raw ] && [ -f data/raw/_index.jsonl ] || { echo "nothing to save"; exit 0; }
+          tar -cf raw.tar -C data/raw .
+          gh release view raw-data >/dev/null 2>&1 || gh release create raw-data --title "raw-data (private crawl store)" --notes "Gzipped raw HTML store. Not for publication."
+          gh release upload raw-data raw.tar --clobber
+      - name: Continue in a new run if budget ran out
+        if: steps.crawl.outcome == 'success'
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json; s=json.load(open("data/raw/_run.json")); print("```json"); print(json.dumps(s,indent=2)); print("```")
+          PY
+          if python -c "import json,sys; s=json.load(open('data/raw/_run.json')); sys.exit(0 if (not s['finished'] and s.get('budget_reached')) else 1)"; then
+            gh workflow run crawl.yml -f budget_minutes="$BUDGET"
+            echo "next chunk dispatched"
+          else
+            echo "crawl finished or stopped; no further dispatch"
+          fi
+      - name: Fail if the crawl stopped on errors
+        if: steps.crawl.outcome == 'failure'
+        run: echo "collector stopped (site errors / blocking). See log; progress is saved." && exit 1

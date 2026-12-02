@@ -158,6 +158,7 @@ def collect_tids(
     delay: float = MIN_DELAY,
     workers: int = 1,
     force: bool = False,
+    deadline: float | None = None,  # time.monotonic() value: stop taking new tids after it
     backoff: float = 5.0,
     sleep: Callable[[float], None] = time.sleep,
     log: Callable[[str], None] = print,
@@ -169,7 +170,8 @@ def collect_tids(
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     done = load_index(out)
-    counters = {"fetched": 0, "ok": 0, "not_found": 0, "other": 0, "skipped": 0, "failed": 0}
+    counters = {"fetched": 0, "ok": 0, "not_found": 0, "other": 0, "skipped": 0, "failed": 0, "budget_reached": 0}
+    budget_hit = threading.Event()
     todo: queue.Queue[int] = queue.Queue()
     for tid in tids:
         if tid in done and not force:
@@ -220,6 +222,9 @@ def collect_tids(
 
     def worker() -> None:
         while not stop.is_set():
+            if deadline is not None and time.monotonic() >= deadline:
+                budget_hit.set()
+                return
             try:
                 tid = todo.get_nowait()
             except queue.Empty:
@@ -242,7 +247,8 @@ def collect_tids(
     index.close()
     if state["error"]:
         raise state["error"]
-    if tids:
+    counters["budget_reached"] = int(budget_hit.is_set() and not todo.empty())
+    if tids and not counters["budget_reached"]:
         (out / "_state.json").write_text(json.dumps({"last_tid": max(tids)}), encoding="utf-8")
     return counters
 
@@ -285,7 +291,7 @@ def update(out_dir: str | Path, *, now: datetime | None = None, **kw) -> dict[st
     known = load_index(out)
     if not known:
         raise StopCollecting("empty index: run a full collect first (--start/--end)")
-    total = {"fetched": 0, "ok": 0, "not_found": 0, "other": 0, "skipped": 0, "failed": 0, "rechecked": 0, "new_pages": 0}
+    total = {"fetched": 0, "ok": 0, "not_found": 0, "other": 0, "skipped": 0, "failed": 0, "budget_reached": 0, "rechecked": 0, "new_pages": 0}
 
     def add(c):
         for k, v in c.items():
@@ -300,12 +306,52 @@ def update(out_dir: str | Path, *, now: datetime | None = None, **kw) -> dict[st
         total["new_pages"] += c["ok"]
         empty_run = 0 if c["ok"] else empty_run + NEW_TID_BATCH
         next_tid += NEW_TID_BATCH
+        if c["budget_reached"]:
+            return total
     again = tids_to_recheck(out, now)
     log(f"update: {total['new_pages']} new pages; re-checking {len(again)} tenders that can still change")
     c = collect_tids(again, out, force=True, **kw)
     add(c)
     total["rechecked"] = len(again)
     return total
+
+
+# ---- full history in ordered segments ---------------------------------------------------
+
+# (start, end, needs_probe). The middle range gave only 404 in our first probes although the site lists tids
+# there, so it goes last and is only crawled if some tid that the site lists as existing answers HTTP 200.
+DEFAULT_SEGMENTS: list[tuple[int, int, bool]] = [(1, 4000, False), (33000, 49200, False), (4001, 32999, True)]
+KNOWN_TIDS = [22061, 14417, 18033, 23035, 20501, 25520]
+
+
+def run_full(out_dir: str | Path, *, segments=None, known=None, url_template: str = URL_TEMPLATE,
+             delay: float = MIN_DELAY, log: Callable[[str], None] = print, **kw) -> dict:
+    """Crawl all segments in order; skips tids already in the index, so it can be called again and again.
+
+    Returns {"finished": bool, "budget_reached": bool, "skipped_segments": [...], "counters": {...}}.
+    ``finished`` is False when the time budget ran out or some tids failed (call again to continue).
+    """
+    out = Path(out_dir)
+    segments = DEFAULT_SEGMENTS if segments is None else segments
+    known = KNOWN_TIDS if known is None else known
+    total = {"fetched": 0, "ok": 0, "not_found": 0, "other": 0, "skipped": 0, "failed": 0}
+    skipped: list[str] = []
+    for start, end, needs_probe in segments:
+        if needs_probe and not any(start <= t <= end for t in load_index(out)):
+            log(f"probing tids that the site lists as existing before crawling {start}-{end}")
+            if not probe(known, url_template, delay, log):
+                log(f"segment {start}-{end} skipped: every probed tid answered non-200 (other URL pattern?)")
+                skipped.append(f"{start}-{end}")
+                continue
+        log(f"segment {start}-{end}")
+        c = collect_tids(list(range(start, end + 1)), out, url_template=url_template, delay=delay, log=log, **kw)
+        for k in total:
+            total[k] += c[k]
+        if c["budget_reached"]:
+            return {"finished": False, "budget_reached": True, "skipped_segments": skipped, "counters": total}
+        if c["failed"]:
+            return {"finished": False, "budget_reached": False, "skipped_segments": skipped, "counters": total}
+    return {"finished": True, "budget_reached": False, "skipped_segments": skipped, "counters": total}
 
 
 def probe(tids: list[int], url_template: str = URL_TEMPLATE, delay: float = MIN_DELAY, log=print) -> int:
@@ -328,6 +374,8 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Polite collector for eauction.armeps.am tender pages")
     p.add_argument("--start", type=int)
     p.add_argument("--end", type=int)
+    p.add_argument("--full", action="store_true", help="whole history in ordered segments (resumable, see DEFAULT_SEGMENTS)")
+    p.add_argument("--budget-minutes", type=float, help="stop cleanly after this long (for CI jobs); progress is kept")
     p.add_argument("--update", action="store_true", help="daily mode: new tids + re-check tenders that can still change")
     p.add_argument("--out", default="data/raw")
     p.add_argument("--delay", type=float, default=1.5,
@@ -342,13 +390,25 @@ def main(argv: list[str] | None = None) -> int:
         p.error("--workers must be between 1 and 4")
     if args.probe:
         return EXIT_OK if probe(args.probe, args.url_template, args.delay) else EXIT_PROBE_FAILED
-    if not args.update and (args.start is None or args.end is None):
-        p.error("give --start and --end, or --update")
+    if not (args.update or args.full) and (args.start is None or args.end is None):
+        p.error("give --start and --end, or --update, or --full")
+    common = dict(delay=args.delay, workers=args.workers, url_template=args.url_template)
+    if args.budget_minutes is not None:
+        common["deadline"] = time.monotonic() + args.budget_minutes * 60
+    summary_path = Path(args.out) / "_run.json"
     try:
-        if args.update:
-            counters = update(args.out, delay=args.delay, workers=args.workers, url_template=args.url_template)
+        if args.full:
+            result = run_full(args.out, **common)
+            counters = result
+            summary = {"mode": "full", **result}
+        elif args.update:
+            counters = update(args.out, **common)
+            summary = {"mode": "update", "finished": not counters["budget_reached"], "budget_reached": bool(counters["budget_reached"]), "counters": counters}
         else:
-            counters = collect(args.start, args.end, args.out, delay=args.delay, workers=args.workers, url_template=args.url_template)
+            counters = collect(args.start, args.end, args.out, **common)
+            summary = {"mode": "range", "finished": not counters["budget_reached"], "budget_reached": bool(counters["budget_reached"]), "counters": counters}
+        summary_path.parent.mkdir(parents=True, exist_ok=True)
+        summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     except StopCollecting as e:
         print(f"STOPPED ({'site asked us to stop' if e.fatal else 'repeated errors'}): {e}. "
               "Progress is saved; run the same command again to resume.")
