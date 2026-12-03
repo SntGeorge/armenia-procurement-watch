@@ -39,7 +39,7 @@ def test_analyse_counts_awarded_only_and_keeps_evaluation_apart():
     assert (g["lots_with_bids"], g["lots_with_valid_bid"], g["lots_no_valid_bid"]) == (5, 4, 1)
     assert (g["single_bid"], g["eliminated_to_one"]) == (2, 1) and g["single_bid_pct"] == 50.0 and g["exactly_one_valid_pct"] == 75.0
     assert s["groups"]["evaluation"]["single_bid"] == 1 and s["groups"]["evaluation"]["tenders"] == 1
-    rows = {(r["lot_no"], r["flag"]): r for r in s["_lots"]}
+    rows = {(r["lot_no"], r["flags"]): r for r in s["_lots"]}
     assert set(rows) == {(1, "single_bid"), (2, "eliminated_to_one"), (5, "single_bid")}
     assert rows[(1, "single_bid")]["valid_supplier_id"] == 10
     assert rows[(5, "single_bid")]["valid_supplier_id"] == ""  # no profiles of private persons
@@ -69,3 +69,103 @@ def test_public_summary_has_no_names_or_ids_and_counts_affected_buyers():
     assert o["buyers_with_an_all_but_one_eliminated_lot"] == 1 and o["ranked_buyers"] == 1
     assert o["ranked_buyers_by_single_bid_share"]["75% and over"] == 1
     assert "top_buyers_single_bid" not in pub and "_lots" not in pub
+
+
+# ---------------------------------------------------------------- second batch
+from decimal import Decimal as D  # noqa: E402
+
+from apw.flags_config import DEFAULTS, load_config  # noqa: E402
+from apw.flags_extra import co_bidding, lot_decoy, lot_price_drop, repeat_winners  # noqa: E402
+
+
+def pbid(lot, place, last, est, rejected=False, supplier=1, ie=False, cur="AMD"):
+    return Bid(tid=1, lot_no=lot, place=place, supplier_id=supplier, supplier_name=f"S{supplier}", is_individual_entrepreneur=ie,
+               estimated_price=D(est), last_price=D(last), estimated_currency=cur, last_currency=cur,
+               participant_status="Rejected" if rejected else "", rejected=rejected)
+
+
+def test_decoy_uses_last_price_ratio_and_skips_zero_or_foreign_estimate():
+    cfg = load_config(None)
+    assert lot_decoy([pbid(1, 1, 100, 100), pbid(1, 2, 1000, 100, True)], cfg)["decoy"]      # exactly 10x
+    assert not lot_decoy([pbid(1, 1, 999, 100)], cfg)["decoy"]
+    assert not lot_decoy([pbid(1, 1, 5000, 0)], cfg)["decoy"]                                # estimate 0: not comparable
+    b = pbid(1, 1, 5000, 100)
+    b.last_currency = "USD"
+    assert not lot_decoy([b], cfg)["decoy"]
+    r = lot_decoy([pbid(1, 1, 100, 100), pbid(1, 2, 5000, 100, True)], cfg)
+    assert r["n_decoy_bids"] == 1 and r["decoy_rejected"] == 1 and r["max_ratio"] == 50.0
+
+
+def test_low_price_drop_needs_winner_and_enough_valid_bids():
+    cfg = load_config(None)  # < 1 %, at least 3 valid bids
+    three = [pbid(1, 1, 995, 1000, supplier=1), pbid(1, 2, 999, 1000, supplier=2), pbid(1, 3, 1000, 1000, supplier=3)]
+    assert lot_price_drop(three, cfg)["low_price_drop"] is True
+    assert lot_price_drop(three[:2], cfg) is None                                        # two valid bids: out of the population
+    assert lot_price_drop([pbid(1, 1, 900, 1000), *three[1:]], cfg)["low_price_drop"] is False
+    unclear = [pbid(1, 1, 995, 1000, True), *three[1:]]
+    assert lot_price_drop(unclear, cfg) is None                                          # place 1 rejected: no winner
+
+
+def test_config_defaults_override_and_validation(tmp_path):
+    assert load_config(tmp_path / "missing.json") == DEFAULTS
+    f = tmp_path / "c.json"
+    f.write_text('{"decoy": {"ratio": 5}}')
+    c = load_config(f)
+    assert c["decoy"]["ratio"] == 5 and c["decoy"]["min_decoy_bids"] == 1 and c["low_price_drop"] == DEFAULTS["low_price_drop"]
+    f.write_text('{"decoy": {"ratioo": 5}}')
+    import pytest
+    with pytest.raises(ValueError):
+        load_config(f)
+    f.write_text('{"decoy": {"ratio": -1}}')
+    with pytest.raises(ValueError):
+        load_config(f)
+
+
+def _won(tid, buyer, supplier, lots=1, ie=False):
+    t = Tender(tid=tid, source_url="u", code=f"C-{tid}", status="Finished", procurer=buyer)
+    bids = [pbid(n, 1, 90, 100, supplier=supplier, ie=ie) for n in range(1, lots + 1)]
+    return ParseResult(tender=t, lots=[], bids=bids, warnings=[])
+
+
+def test_repeat_winner_share_thresholds_and_entrepreneurs():
+    cfg = load_config(None)  # share >= 0.5, buyer >= 20 won lots, supplier >= 5 tenders
+    rs = [_won(i, "Buyer A", 7) for i in range(1, 13)] + [_won(100 + i, "Buyer A", 100 + i) for i in range(10)]  # 12 of 22
+    summ, pairs = repeat_winners(rs, None, cfg)
+    assert summ["buyers_evaluated"] == 1 and len(pairs) == 1 and pairs[0]["supplier_id"] == 7 and pairs[0]["share_pct"] == 54.5
+    few = [_won(i, "Buyer B", 7) for i in range(1, 4)] + [_won(100 + i, "Buyer B", 100 + i) for i in range(30)]
+    assert repeat_winners(few, None, cfg)[1] == []                                       # share and tenders below threshold
+    small = [_won(i, "Buyer C", 7) for i in range(1, 10)]
+    assert repeat_winners(small, None, cfg)[0]["buyers_evaluated"] == 0                 # fewer than 20 lots: not evaluated
+    ie = [_won(i, "Buyer D", 8, ie=True) for i in range(1, 25)]
+    summ, pairs = repeat_winners(ie, None, cfg)
+    assert summ["buyers_evaluated"] == 1 and pairs == []                                 # entrepreneur never listed
+
+
+def _tender(tid, buyer, suppliers):
+    t = Tender(tid=tid, source_url="u", code=f"C-{tid}", status="Finished", procurer=buyer)
+    return ParseResult(tender=t, lots=[], bids=[pbid(1, i + 1, 90, 100, supplier=s) for i, s in enumerate(suppliers)], warnings=[])
+
+
+def test_co_bidding_pairs_need_lift_share_and_distinct_buyers():
+    cfg = load_config(None)  # joint >= 8, share >= .7, lift >= 3, >= 2 buyers
+    rs = [_tender(i, f"Buyer {i % 2}", [1, 2]) for i in range(10)]                       # 1 and 2 always together
+    rs += [_tender(100 + i, "Buyer 9", [3, 4 + i]) for i in range(40)]                   # noise
+    summ, pairs = co_bidding(rs, None, cfg)
+    assert [(p["supplier_a"], p["supplier_b"], p["joint_tenders"]) for p in pairs] == [(1, 2, 10)]
+    assert pairs[0]["share_pct"] == 100.0 and pairs[0]["distinct_buyers"] == 2
+    same_buyer = [_tender(i, "Buyer 0", [1, 2]) for i in range(10)] + [_tender(100 + i, "Buyer 9", [3, 4 + i]) for i in range(40)]
+    assert co_bidding(same_buyer, None, cfg)[1] == []                                    # one buyer only
+    everywhere = [_tender(i, f"Buyer {i % 3}", [1, 2]) for i in range(20)]               # everyone bids everywhere: lift 1
+    assert co_bidding(everywhere, None, cfg)[1] == []
+
+
+def test_summary_extra_section_has_no_names_or_ids():
+    import json
+
+    from apw.flags import public_summary, to_markdown_public
+    rs = [_won(i, "Secret Buyer Ltd", 424242) for i in range(1, 26)]
+    s = analyse_results(rs)
+    text = json.dumps(public_summary(s), ensure_ascii=False) + to_markdown_public(s)
+    assert "Secret Buyer" not in text and "424242" not in text and "S424242" not in text
+    assert s["extra_flags"]["repeat_winner"]["pairs_flagged"] == 1 and "thresholds" in public_summary(s)
+    assert s["_lots"] == [] or all("flags" in r for r in s["_lots"])

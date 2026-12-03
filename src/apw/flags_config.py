@@ -1,0 +1,43 @@
+"""Thresholds of the red flags. Defaults live here; ``config/flags.json`` overrides them (same keys).
+
+Methodology and the meaning of every number: ``docs/flags.md``. Changing a threshold changes the flag, so
+the summary prints the thresholds it was computed with.
+"""
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+DEFAULTS: dict = {
+    "min_lots_for_buyer_ranking": 20,
+    "decoy": {"ratio": 10.0, "min_decoy_bids": 1},
+    "repeat_winner": {"min_share": 0.5, "min_won_lots": 20, "min_tenders": 3},
+    "co_bidding": {"min_joint_tenders": 8, "min_conditional_share": 0.7, "min_lift": 3.0, "min_distinct_buyers": 2},
+    "low_price_drop": {"max_drop_pct": 1.0, "min_valid_bids": 3},
+}
+
+DEFAULT_PATH = Path("config/flags.json")
+
+
+def _merge(base: dict, override: dict, path: str = "") -> dict:
+    out = copy.deepcopy(base)
+    for k, v in override.items():
+        if k not in base:
+            raise ValueError(f"unknown threshold {path}{k}")
+        if isinstance(base[k], dict):
+            if not isinstance(v, dict):
+                raise ValueError(f"{path}{k} must be an object")
+            out[k] = _merge(base[k], v, f"{path}{k}.")
+        else:
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
+                raise ValueError(f"{path}{k} must be a non-negative number, got {v!r}")
+            out[k] = v
+    return out
+
+
+def load_config(path: str | Path | None = DEFAULT_PATH) -> dict:
+    """Defaults, overridden by the JSON file when it exists. Unknown keys and bad values raise ValueError."""
+    if path is None or not Path(path).exists():
+        return copy.deepcopy(DEFAULTS)
+    return _merge(DEFAULTS, json.loads(Path(path).read_text(encoding="utf-8")))

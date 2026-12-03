@@ -10,103 +10,196 @@
       "title": "All but one eliminated",
       "formula": "2 or more bids submitted, exactly 1 not rejected (rejected = removed from the evaluation after the auction)",
       "threshold": "n_submitted >= 2 and n_valid == 1",
-      "caveat": "Rejection is normal when bidders miss documents or bid above the estimate. The site does not show the reason (it is in the protocol PDF, out of scope for now). Look at WHICH bids were rejected before reading anything into it."
+      "caveat": "Rejection is normal when bidders miss documents or bid above the estimate. The site does not show the reason (it is in the protocol PDF, out of scope for now). Look at WHICH bids were rejected before reading anything into it. Most rejected bids are above the estimate, so this flag largely reflects an automatic price check."
+    },
+    "decoy": {
+      "title": "Decoy bid",
+      "formula": "a bid whose last price (incl. VAT) is at least `ratio` times the lot's estimated price (same currency)",
+      "threshold": "last_price >= decoy.ratio * estimated_price (default 10), at least decoy.min_decoy_bids such bids",
+      "caveat": "A typing error (an extra zero) looks the same. Estimates of 0 or in another currency are skipped. Population: all lots with bids, including lots where every bid was rejected."
+    },
+    "low_price_drop": {
+      "title": "Small price drop with several bidders",
+      "formula": "the winner's last price is less than `max_drop_pct` % below the estimated price, with at least `min_valid_bids` valid bids",
+      "threshold": "(estimate - winner price) / estimate < low_price_drop.max_drop_pct % and n_valid >= low_price_drop.min_valid_bids",
+      "caveat": "In a well-estimated market several honest bidders may stay near the estimate. The estimate may be set from the same prices. Winner = valid place-1 bid; lots with `winner_unclear` are not in the population."
+    },
+    "repeat_winner": {
+      "title": "Repeat winner at a buyer",
+      "formula": "one company won at least `min_share` of all the lots the buyer awarded",
+      "threshold": "buyer won lots >= repeat_winner.min_won_lots, supplier share >= repeat_winner.min_share, supplier tenders >= repeat_winner.min_tenders",
+      "caveat": "A specialised buyer may have one capable supplier (a hospital and its only reagent distributor). Several lots of one tender are correlated, hence the minimum on tenders. Individual entrepreneurs are never listed."
+    },
+    "co_bidding": {
+      "title": "Co-bidding pair",
+      "formula": "two companies take part in the same tenders far more often than independence predicts",
+      "threshold": "joint tenders >= co_bidding.min_joint_tenders, joint / min(own tenders) >= co_bidding.min_conditional_share, lift >= co_bidding.min_lift, at least co_bidding.min_distinct_buyers buyers",
+      "caveat": "Two small firms in one niche or one region meet often by chance. Co-bidding is also normal for a consortium or related legal entities; it is a hint to look at the pair, not a finding."
+    }
+  },
+  "thresholds": {
+    "min_lots_for_buyer_ranking": 20,
+    "decoy": {
+      "ratio": 10.0,
+      "min_decoy_bids": 1
+    },
+    "repeat_winner": {
+      "min_share": 0.5,
+      "min_won_lots": 20,
+      "min_tenders": 3
+    },
+    "co_bidding": {
+      "min_joint_tenders": 8,
+      "min_conditional_share": 0.7,
+      "min_lift": 3.0,
+      "min_distinct_buyers": 2
+    },
+    "low_price_drop": {
+      "max_drop_pct": 1.0,
+      "min_valid_bids": 3
     }
   },
   "groups": {
     "awarded": {
-      "tenders": 632,
-      "lots_with_bids": 9945,
-      "lots_with_valid_bid": 8485,
-      "lots_no_valid_bid": 1460,
-      "single_bid": 2714,
-      "single_bid_pct": 31.99,
-      "eliminated_to_one": 1753,
-      "eliminated_to_one_pct": 20.66,
-      "exactly_one_valid_pct": 52.65
+      "tenders": 9876,
+      "lots_with_bids": 123536,
+      "lots_with_valid_bid": 104337,
+      "lots_no_valid_bid": 19199,
+      "single_bid": 30908,
+      "single_bid_pct": 29.62,
+      "eliminated_to_one": 17522,
+      "eliminated_to_one_pct": 16.79,
+      "exactly_one_valid_pct": 46.42
     },
     "evaluation": {
-      "tenders": 76,
-      "lots_with_bids": 2679,
-      "lots_with_valid_bid": 2348,
-      "lots_no_valid_bid": 331,
-      "single_bid": 810,
-      "single_bid_pct": 34.5,
-      "eliminated_to_one": 399,
-      "eliminated_to_one_pct": 16.99,
-      "exactly_one_valid_pct": 51.49
+      "tenders": 20,
+      "lots_with_bids": 166,
+      "lots_with_valid_bid": 134,
+      "lots_no_valid_bid": 32,
+      "single_bid": 47,
+      "single_bid_pct": 35.07,
+      "eliminated_to_one": 17,
+      "eliminated_to_one_pct": 12.69,
+      "exactly_one_valid_pct": 47.76
     }
   },
   "by_tender_status": {
-    "Award": {
-      "group": "awarded",
-      "lots_with_valid_bid": 6645,
-      "single_bid": 1812,
-      "single_bid_pct": 27.3,
-      "eliminated_to_one": 1470,
-      "eliminated_to_one_pct": 22.1
-    },
     "Finished": {
       "group": "awarded",
-      "lots_with_valid_bid": 1840,
-      "single_bid": 902,
-      "single_bid_pct": 49.0,
-      "eliminated_to_one": 283,
-      "eliminated_to_one_pct": 15.4
+      "lots_with_valid_bid": 102343,
+      "single_bid": 30491,
+      "single_bid_pct": 29.8,
+      "eliminated_to_one": 17238,
+      "eliminated_to_one_pct": 16.8
     },
-    "Accept rating": {
-      "group": "evaluation",
-      "lots_with_valid_bid": 1535,
-      "single_bid": 648,
-      "single_bid_pct": 42.2,
-      "eliminated_to_one": 223,
-      "eliminated_to_one_pct": 14.5
-    },
-    "Before accept correction": {
-      "group": "evaluation",
-      "lots_with_valid_bid": 538,
-      "single_bid": 110,
-      "single_bid_pct": 20.4,
-      "eliminated_to_one": 107,
-      "eliminated_to_one_pct": 19.9
-    },
-    "Accept correction rating": {
-      "group": "evaluation",
-      "lots_with_valid_bid": 275,
-      "single_bid": 52,
-      "single_bid_pct": 18.9,
-      "eliminated_to_one": 69,
-      "eliminated_to_one_pct": 25.1
+    "Award": {
+      "group": "awarded",
+      "lots_with_valid_bid": 1994,
+      "single_bid": 417,
+      "single_bid_pct": 20.9,
+      "eliminated_to_one": 284,
+      "eliminated_to_one_pct": 14.2
     },
     "Failed": {
       "group": "failed",
-      "lots_with_valid_bid": 45,
+      "lots_with_valid_bid": 451,
+      "single_bid": 1,
+      "single_bid_pct": 0.2,
+      "eliminated_to_one": 227,
+      "eliminated_to_one_pct": 50.3
+    },
+    "Accept rating": {
+      "group": "evaluation",
+      "lots_with_valid_bid": 110,
+      "single_bid": 44,
+      "single_bid_pct": 40.0,
+      "eliminated_to_one": 17,
+      "eliminated_to_one_pct": 15.5
+    },
+    "Accept correction rating": {
+      "group": "evaluation",
+      "lots_with_valid_bid": 24,
+      "single_bid": 3,
+      "single_bid_pct": 12.5,
+      "eliminated_to_one": 0,
+      "eliminated_to_one_pct": 0.0
+    },
+    "Changed": {
+      "group": "superseded",
+      "lots_with_valid_bid": 10,
       "single_bid": 0,
       "single_bid_pct": 0.0,
-      "eliminated_to_one": 23,
-      "eliminated_to_one_pct": 51.1
+      "eliminated_to_one": 0,
+      "eliminated_to_one_pct": 0.0
     }
   },
   "buyers_overview": {
-    "buyers_with_lots_in_awarded_tenders": 149,
-    "buyers_with_a_single_bid_lot": 98,
-    "buyers_with_an_all_but_one_eliminated_lot": 97,
+    "buyers_with_lots_in_awarded_tenders": 247,
+    "buyers_with_a_single_bid_lot": 226,
+    "buyers_with_an_all_but_one_eliminated_lot": 221,
     "ranked_buyers_min_lots": 20,
-    "ranked_buyers": 64,
+    "ranked_buyers": 205,
     "ranked_buyers_by_single_bid_share": {
-      "under 10%": 17,
-      "10-25%": 14,
-      "25-50%": 24,
-      "50-75%": 8,
-      "75% and over": 1
+      "under 10%": 27,
+      "10-25%": 60,
+      "25-50%": 98,
+      "50-75%": 16,
+      "75% and over": 4
     },
     "ranked_buyers_by_all_but_one_eliminated_share": {
-      "under 10%": 13,
-      "10-25%": 30,
-      "25-50%": 19,
-      "50-75%": 1,
-      "75% and over": 1
+      "under 10%": 56,
+      "10-25%": 131,
+      "25-50%": 18,
+      "50-75%": 0,
+      "75% and over": 0
     },
-    "buyer_names_cut_by_the_site_left_out": 2
+    "buyer_names_cut_by_the_site_left_out": 3
+  },
+  "extra_flags": {
+    "population": "awarded tenders",
+    "decoy": {
+      "lots_with_bids": 123536,
+      "decoy_lots": 29633,
+      "decoy_lots_pct": 23.99,
+      "decoy_bids": 44477,
+      "decoy_bids_rejected": 44477,
+      "decoy_lots_by_valid_bids": {
+        "0": 5580,
+        "1": 7447,
+        "2 or more": 16606
+      }
+    },
+    "low_price_drop": {
+      "lots_in_population": 25639,
+      "flagged": 347,
+      "flagged_pct": 1.35,
+      "winner_drop_percentiles_pct": {
+        "1": 0.4,
+        "5": 2.71,
+        "10": 7.02,
+        "25": 18.33,
+        "50": 32.5,
+        "75": 50.0,
+        "90": 65.2
+      }
+    },
+    "repeat_winner": {
+      "buyers_with_won_lots": 247,
+      "buyers_evaluated": 205,
+      "buyers_flagged": 4,
+      "pairs_flagged": 4,
+      "won_lots_in_evaluated_buyers": 100340,
+      "won_lots_in_flagged_pairs": 235,
+      "won_lots_in_flagged_pairs_pct": 0.23,
+      "lots_of_buyers_with_cut_names_skipped": 1002
+    },
+    "co_bidding": {
+      "tenders_considered": 9722,
+      "tenders_skipped_too_many_participants": 0,
+      "suppliers_with_enough_tenders": 751,
+      "pairs_with_enough_joint_tenders": 3857,
+      "pairs_flagged": 255,
+      "suppliers_in_flagged_pairs": 209
+    }
   }
 }

@@ -52,10 +52,12 @@ Data model: `docs/data-model.md`. Status grouping (a hypothesis to review): `doc
 - Mac: `scripts/mac_crawl.sh start|status|stop` does tids 1-32999 as a launchd agent, entirely in `~/apw-data` (outside iCloud): pages in `~/apw-data/raw`, log in `~/apw-data/crawl.log`, no upload. It resumes after errors and restarts; it stops for good only after a 401/403/429-type answer.
 - Throttle (both): base pause 1.5 s between request starts, back to base after 20 good responses in a row, slower only after errors/5xx; request timeout 40 s; a `progress:` line every 50 pages (timeouts share, server latency vs our wait).
 
-## Red flags (first batch)
+## Red flags
 
 `python -m apw.flags data/raw reports/flags` writes `reports/flags_summary.md` (aggregates only: share of lots with a single bid / with all but one bid rejected, by tender group and status, and counts of affected buyers).
-Files with buyer names stay local (git-ignored). Definitions, thresholds and caveats: `docs/flags.md`. A flag is a risk indicator, not proof.
+Six flags: single bid, all but one eliminated, decoy bid (last price >= 10x the estimate), small price drop (winner < 1% below the estimate with >= 3 valid bids),
+repeat winner per buyer and co-bidding pairs. Thresholds are in `config/flags.json`. Files with buyer or supplier names stay local (git-ignored).
+Definitions, thresholds and caveats: `docs/flags.md`. A flag is a risk indicator, not proof. Current numbers: `reports/flags_summary.md` (generated; second-batch section at the end).
 
 <!-- pilot-findings:start -->
 1. **Coverage.** Pilot crawl of 1000 consecutive tids: 936 had a tender page, 64 returned 404 (the tid sequence has gaps). 100.0% of pages parsed with no warnings; 936 tenders, 12787 lots, 34666 bids.
