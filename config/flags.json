@@ -1,8 +1,7 @@
 {
   "min_lots_for_buyer_ranking": 20,
-  "decoy": {
-    "ratio": 10.0,
-    "min_decoy_bids": 1
+  "junk_bid": {
+    "ratio": 10.0
   },
   "repeat_winner": {
     "min_share": 0.5,
@@ -18,5 +17,8 @@
   "low_price_drop": {
     "max_drop_pct": 1.0,
     "min_valid_bids": 3
+  },
+  "single_bid_no_drop": {
+    "max_drop_pct": 1.0
   }
 }

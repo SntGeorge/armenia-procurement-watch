@@ -1,4 +1,4 @@
-"""Red flags, second batch: decoy bids, small price drop, repeat winner, co-bidding.
+"""Red flags, second batch: junk bids (information), cheaper bid rejected, small price drop, repeat winner, co-bidding.
 
 Every flag is a RISK INDICATOR, not proof. Thresholds come from ``config/flags.json`` (see ``apw.flags_config``);
 formulas and caveats are in ``docs/flags.md``. Functions here are pure: they take parsed bids and a config dict.
@@ -34,26 +34,56 @@ def winner_of(bids: list[Bid]) -> Bid | None:
     return None
 
 
-# --------------------------------------------------------------------------- decoy
-def lot_decoy(bids: list[Bid], cfg: dict) -> dict:
-    """Bids whose LAST price (incl. VAT) is at least ``ratio`` times the lot's estimated price (same currency)."""
-    ratio = Decimal(str(cfg["decoy"]["ratio"]))
-    hits = [b for b in bids if _comparable(b) and b.last_price >= ratio * b.estimated_price]
-    return {"decoy": len(hits) >= max(1, int(cfg["decoy"]["min_decoy_bids"])), "n_decoy_bids": len(hits),
-            "decoy_rejected": sum(b.rejected for b in hits),
-            "max_ratio": float(max((b.last_price / b.estimated_price for b in hits), default=0))}
+# --------------------------------------------------------------------------- junk bids
+# Price basis (checked on the data, see docs/flags.md): the ESTIMATE is compared with the bid's price INCLUDING VAT
+# (`last_price`; no winner with VAT is above the estimate); the PLACES on the site are ranked by the value WITHOUT VAT
+# (`last_value`; 100% of multi-bid lots). So "above the estimate" uses last_price, "cheaper than" uses last_value.
+def is_junk(b: Bid, cfg: dict) -> bool:
+    """Junk bid: last price (incl. VAT) at least ``junk_bid.ratio`` times the estimate, same currency. Not a participant."""
+    return _comparable(b) and b.last_price >= Decimal(str(cfg["junk_bid"]["ratio"])) * b.estimated_price
 
 
-# --------------------------------------------------------------------------- low price drop
-def lot_price_drop(bids: list[Bid], cfg: dict) -> dict | None:
-    """Winner's reduction from the estimate, %. None when the lot is not in the population
-    (no winner, no comparable price, fewer valid bids than ``min_valid_bids``)."""
+def split_junk(bids: list[Bid], cfg: dict) -> tuple[list[Bid], list[Bid]]:
+    real = [b for b in bids if not is_junk(b, cfg)]
+    return real, [b for b in bids if is_junk(b, cfg)]
+
+
+def best_valid(bids: list[Bid]) -> Bid | None:
+    """The valid (not rejected) bid with the lowest place: the winner, or the likely one when place 1 was rejected."""
+    valid = [b for b in bids if not b.rejected]
+    return min(valid, key=lambda b: (b.place is None, b.place or 0), default=None)
+
+
+def lot_cheaper_rejected(bids: list[Bid]) -> int:
+    """Rejected bids that are cheaper than the best valid bid (by the value without VAT, the site's own ranking)
+    and not above the estimate (price incl. VAT). Such a bid was removed for a reason other than the price."""
+    ref = best_valid(bids)
+    if ref is None or ref.last_value is None:
+        return 0
+    n = 0
+    for b in bids:
+        if (b.rejected and b.last_value is not None and b.last_value < ref.last_value and _comparable(b)
+                and b.last_price <= b.estimated_price and (b.last_currency or "AMD") == (ref.last_currency or "AMD")):
+            n += 1
+    return n
+
+
+# --------------------------------------------------------------------------- price drop
+def winner_drop(bids: list[Bid]) -> float | None:
+    """Winner's reduction from the estimate, % (price incl. VAT vs estimate). None: no winner or not comparable."""
     w = winner_of(bids)
-    n_valid = sum(not b.rejected for b in bids)
-    if w is None or not _comparable(w) or n_valid < int(cfg["low_price_drop"]["min_valid_bids"]):
+    if w is None or not _comparable(w):
         return None
-    drop = float((w.estimated_price - w.last_price) / w.estimated_price * 100)
-    return {"drop_pct": drop, "low_price_drop": drop < float(cfg["low_price_drop"]["max_drop_pct"]), "n_valid": n_valid}
+    return float((w.estimated_price - w.last_price) / w.estimated_price * 100)
+
+
+def lot_price_drop(bids: list[Bid], cfg: dict) -> dict | None:
+    """Population of ``low_price_drop``: lots with a comparable winner and at least ``min_valid_bids`` valid bids."""
+    d = winner_drop(bids)
+    n_valid = sum(not b.rejected for b in bids)
+    if d is None or n_valid < int(cfg["low_price_drop"]["min_valid_bids"]):
+        return None
+    return {"drop_pct": d, "low_price_drop": d < float(cfg["low_price_drop"]["max_drop_pct"]), "n_valid": n_valid}
 
 
 def percentile(sorted_vals: list[float], p: float) -> float:
@@ -78,7 +108,7 @@ def repeat_winners(results: list[ParseResult], synonyms: dict[str, str] | None, 
             continue
         buyer = normalize(r.tender.procurer or "", synonyms)
         for bids in lots_of(r).values():
-            w = winner_of(bids)
+            w = winner_of(split_junk(bids, cfg)[0])
             if w is None:
                 continue
             if buyer.ambiguous:
@@ -127,8 +157,9 @@ def co_bidding(results: list[ParseResult], synonyms: dict[str, str] | None, cfg:
     for r in results:
         if status_group(r.tender.status) != "awarded":
             continue
-        parts = frozenset(b.supplier_id for b in r.bids if b.supplier_id is not None and not b.is_individual_entrepreneur)
-        for b in r.bids:
+        real = split_junk(r.bids, cfg)[0]  # junk bids are not participants
+        parts = frozenset(b.supplier_id for b in real if b.supplier_id is not None and not b.is_individual_entrepreneur)
+        for b in real:
             if b.supplier_id is not None and not b.is_individual_entrepreneur:
                 names.setdefault(b.supplier_id, b.supplier_name)
         if not parts:

@@ -1,0 +1,31 @@
+# Operations: crawling, storage, automation
+
+How the data is collected and kept. Rules for being polite to the site are in `CLAUDE.md`; this file is the practical side.
+
+## Rate and throttle (all crawlers)
+- Request starts are at least 1.5 s apart **in total** (`--delay`), however many workers (`--workers`, default 2) run; extra workers only overlap the waiting.
+- Back to the base pause after 20 good responses in a row; slower only after errors / 5xx; request timeout 40 s.
+- Slow-site governor (Mac crawls): p90 latency of the last 50 requests above 10 s -> 1 worker and 3 s interval; below 4 s -> back to normal.
+- The collector stops on HTTP 401/403/407/429 (exit 3), exits 1 when tids failed after retries, and resumes from `_index.jsonl`.
+- A `progress:` line is printed every 50 pages (timeout share, server latency vs our own wait). Run with `PYTHONUNBUFFERED=1` to see it live.
+
+## Where the raw pages live
+- Raw HTML is gzipped in `data/raw/` or `~/apw-data/raw` (git-ignored, never committed). The repo sits on a synced Desktop, so large stores go outside iCloud: `~/apw-data`.
+- Cloud copy: the release asset `raw-data/raw.tar`, written crash-safely by `scripts/store.sh` (upload next archive, delete old, rename; refuses to upload fewer pages than were restored).
+- Merge a Mac store with the release archive by tid (the fresher `fetched_at` wins, page counts are checked): `scripts/merge_store.sh --no-upload` first, then without the flag to upload.
+
+## Mac crawls (the heavy work)
+The site answers in 4-7 s on its own, but GitHub-hosted runners mostly get timeouts, so the full history is crawled on the Mac.
+- `scripts/mac_crawl.sh start [from to]`, `status`, `stop`: a launchd agent per range; code copy, venv and logs in `~/apw-data` (log `crawl.log`); no upload.
+- Ranges used: tids 1-32999 and 33000-49200 (two agents, overlap is refused). It restarts after errors (KeepAlive, 300 s throttle) and stops for good only after a 401/403/429-type answer (`STOP_FATAL` marker); `DONE` marks a finished range.
+
+## GitHub Actions
+- `site-check`: one request to the site, prints a verdict (reachable from the runner or not).
+- `crawl` (manual only): chunks of up to 330 minutes, re-dispatches itself (switch `chain`); `budget_minutes` below 60 never chains; `fresh_start` only for the very first run; aborts if the store cannot be restored.
+- `daily` (06:40 Yerevan): incremental update, requires `_full_done`, commits `reports/latest.md/json/_relaunch.csv`.
+- All workflows set `PYTHONPATH=src` and `PYTHONUNBUFFERED=1` and share the concurrency group `raw-data-store`, so none touches the store while another runs.
+- Open decision: where `daily` should live, because the cloud runner often times out on this site (see the ROADMAP, Stage 3).
+
+## Local alternatives
+- Full history in the background: `./scripts/run_full_crawl.sh` (log `logs/full_crawl.log`, stop with `--stop`).
+- Daily update on a Mac: `./scripts/install_launchd.sh` (06:40, runs at wake-up), remove with `--remove`; log `logs/daily.log`, report `reports/latest.md`.

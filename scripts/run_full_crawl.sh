@@ -6,6 +6,7 @@
 # after a probe of tids that the site lists as existing. Rate: >= 1.5 s between request starts, 2 workers.
 # While it runs, the Mac is kept from idle-sleeping (caffeinate); closing the lid still sleeps it.
 set -u
+case "${1:-}" in ''|--stop|--foreground) [ $# -le 1 ] || { echo "usage: $0 [--stop]"; exit 2; } ;; *) echo "usage: $0 [--stop]"; exit 2 ;; esac
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$SELF")/.."
 mkdir -p logs data/raw

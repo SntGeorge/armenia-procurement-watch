@@ -228,3 +228,22 @@ def test_tid_39432_decoy_bid_of_34_billion_is_exact():
     # the same supplier places absurd bids in all four lots
     decoys = [x for x in r.bids if x.supplier_id == 506091]
     assert sorted(x.lot_no for x in decoys) == [1, 2, 3, 4] and all(x.rejected for x in decoys)
+
+
+def test_cli_masks_individual_entrepreneurs_in_published_csv(tmp_path):
+    import csv
+    import shutil
+    from pathlib import Path
+
+    from apw.parse import MASKED_NAME, main
+    src = tmp_path / "in"
+    src.mkdir()
+    for f in ("tid_34000_Finished.html.gz", "tid_16951_Finished.html.gz"):
+        shutil.copy(Path(__file__).parent / "fixtures" / f, src / f)
+    assert main([str(src), str(tmp_path / "out")]) == 0
+    rows = list(csv.DictReader((tmp_path / "out" / "bids.csv").open(encoding="utf-8")))
+    ie = [r for r in rows if r["is_individual_entrepreneur"] == "True"]
+    assert ie and all(r["supplier_name"] == MASKED_NAME and r["supplier_id"] == "" for r in ie)
+    companies = [r for r in rows if r["is_individual_entrepreneur"] == "False"]
+    assert companies and all(r["supplier_id"] and r["supplier_name"] != MASKED_NAME for r in companies)
+    assert "ԱՁ" not in (tmp_path / "out" / "bids.csv").read_text(encoding="utf-8")

@@ -5,6 +5,13 @@
 #   ./scripts/install_launchd.sh --remove   uninstall
 # If the Mac is asleep at that time, launchd runs the job when it wakes up.
 set -eu
+usage() { echo "usage: $0 [HOUR MINUTE | --remove]"; exit 2; }
+case "$#" in
+  0) ;;
+  1) [ "$1" = "--remove" ] || usage ;;
+  2) case "$1$2" in ''|*[!0-9]*) usage ;; esac; [ "$1" -le 23 ] && [ "$2" -le 59 ] || usage ;;
+  *) usage ;;
+esac
 cd "$(dirname "$0")/.."
 REPO="$(pwd)"
 LABEL="am.armeps.procurementwatch.daily"

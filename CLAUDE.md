@@ -30,18 +30,20 @@ contracts register.
 ## Pipeline
 1. `collect` — fetch detail pages by tid, save raw HTML gzipped to `data/raw/` (git-ignored),
    keep a state file with the last processed tid. Incremental: only new / non-final tenders.
-2. `parse` — HTML → normalized tables (tenders, lots, bids, buyers, suppliers) in DuckDB/Parquet.
+2. `parse` — HTML → normalized tables (tenders, lots, bids, buyers, suppliers) as pydantic models / CSV (DuckDB/Parquet: planned, Stage 6).
 3. `ocds` — export OCDS release packages (JSON Lines) to `data/ocds/`.
-4. `flags` — run red-flag indicators (OCP Cardinal on OCDS + our own SQL for Armenian specifics).
+4. `flags` — red-flag indicators on parsed pages (`src/apw/flags.py`, `flags_extra.py`, thresholds in `config/flags.json`; Cardinal on OCDS: planned, Stage 4-5).
 5. `publish` — small CSV/Parquet extracts + summary JSON for a static site (GitHub Pages).
 
-## Red flags — first batch
-- Single bidder / single responsive bid per lot (OCP R018-style).
-- Decoy bids: bids far above estimate (e.g. > 10× estimated price) — the "[name removed]" pattern.
-- Same winner for the same buyer repeatedly (share of buyer's lots won by one supplier).
-- Failed tenders (all bids rejected) and re-launched tenders with the same code.
-- Price drop from estimate to winning bid; suspiciously small drop with several bidders.
-- Bidder pairs that always appear together (co-bidding network).
+## Red flags (implemented; formulas and caveats in `docs/flags.md`)
+- **Junk bid** (information, not a risk flag): last price (incl. VAT) ≥ 10× the estimate (threshold in config). It replaces the earlier
+  "decoy / [name removed]" idea: such bids are not counted as participants, and the lot is judged by the real bids only.
+- Single bid (one real bid, valid) and "all but one eliminated" (≥ 2 real bids, 1 valid). Headline share = awarded tenders only.
+- Cheaper bid rejected (rejected bid cheaper than the best valid one and not above the estimate), one real bidder with no price drop,
+  small price drop of the winner with several valid bids.
+- Repeat winner (share of a buyer's won lots, with minimum lots and tenders), co-bidding pairs (joint tenders, share, lift).
+- Planned: failed tenders re-launched with the same code (candidates already listed in `reports/*_relaunch.csv`).
+- Price basis: the estimate is compared with the price including VAT; places on the site follow the value without VAT.
 Each flag = documented formula + threshold + caveat ("a flag is a risk signal, not proof").
 
 ## Hard rules
@@ -52,28 +54,31 @@ Each flag = documented formula + threshold + caveat ("a flag is a risk signal, n
   but never build profiles of private persons.
 - Raw HTML from bulk crawls (`data/raw/`) is never committed. Commit only processed data that is small enough, otherwise publish as release assets.
   Exception: the hand-picked **test samples** in `tests/fixtures/` (gzipped, `*.html.gz`, ~20-30 pages) are allowed in git.
+- Per-flag exports with buyer or supplier names/ids (`reports/flags_*.csv`, `flags_detail.*`) are never committed: only the aggregate `*_summary` files, until Stage 6.
+  Individual entrepreneurs get no supplier id and no name in any output or sample.
 - Every number in README must be reproducible from code. No hand-typed figures.
 - Be careful with wording: "risk indicator", never "corruption" about a specific company.
 - No secrets in the repo.
 
 ## Stack
-- Python 3.11+, `httpx` (or `requests`), `selectolax` or `beautifulsoup4`, `duckdb`, `pandas`/`polars`,
-  `pydantic` for schemas, `pytest`.
-- OCDS: follow the OCDS 1.1 schema; validate with OCP tools (e.g. `ocdskit`, `lib-cove-ocds`).
-- Red flags: OCP **Cardinal** (`ocdscardinal`, see cardinal.readthedocs.io) + SQL in DuckDB.
-- Automation: GitHub Actions cron (daily), data-quality checks; open an issue automatically when checks fail.
-- Site: static HTML + small JS charts on GitHub Pages.
+- In use: Python 3.11+ (3.10 works), `urllib` from the standard library for fetching, `selectolax` (parsing), `pydantic` (schemas), `pytest`.
+  Dependencies: `pyproject.toml` / `requirements.txt` (only selectolax, pydantic, pytest). Ask before adding anything.
+- Planned, not in the code yet: `duckdb` / `pandas` / `polars` (tables, Parquet), OCDS 1.1 export validated with `ocdskit` / `lib-cove-ocds`,
+  OCP **Cardinal** (`ocdscardinal`, see cardinal.readthedocs.io).
+- Automation: GitHub Actions (`site-check`, manual `crawl`, daily `daily`; see `docs/operations.md`); heavy crawling runs on the author's Mac.
+  Planned: data-quality checks that open an issue on failure.
+- Site: static HTML + small JS charts on GitHub Pages (Stage 6).
 
 ## Repo layout
 ```
-src/apw/          collect.py, parse.py, ocds.py, flags.py, checks.py
+src/apw/          collect.py, parse.py, outcomes.py, statuses.py, buyers.py, flags*.py, merge.py, quality.py (ocds.py, checks.py: planned)
 tests/            fixtures/ (saved sample pages, *.html.gz), test_parse.py
 data/raw/         (git-ignored)
 data/processed/   parquet / duckdb
 data/ocds/        OCDS JSONL
 reports/          notebooks, figures
 site/             GitHub Pages
-.github/workflows daily.yml
+.github/workflows site-check.yml, crawl.yml, daily.yml
 data/SOURCES.md   source URLs, licence notes, collection dates
 ```
 

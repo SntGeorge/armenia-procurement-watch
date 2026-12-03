@@ -13,10 +13,11 @@ DATA="$HOME/apw-data"
 PREFIX="am.armeps.procurementwatch"
 LEGACY_FROM=1; LEGACY_TO=32999   # the first agent: label ...oldcrawl, log crawl.log, markers DONE / STOP_FATAL
 
+USAGE="usage: $0 start [from to] | status | stop [from to]"
 cmd="${1:-}"; FROM="${2:-$LEGACY_FROM}"; TO="${3:-$LEGACY_TO}"
 if [ "$cmd" = start ] || [ "$cmd" = stop ] || [ "$cmd" = run ]; then
-  case "$FROM$TO" in *[!0-9]*|"") echo "from/to must be numbers"; exit 2 ;; esac
-  [ "$FROM" -le "$TO" ] || { echo "from must be <= to"; exit 2; }
+  case "$FROM$TO" in *[!0-9]*|"") echo "from/to must be numbers"; echo "$USAGE"; exit 2 ;; esac
+  [ "$FROM" -le "$TO" ] || { echo "from must be <= to"; echo "$USAGE"; exit 2; }
 fi
 if [ "$FROM" = "$LEGACY_FROM" ] && [ "$TO" = "$LEGACY_TO" ]; then
   LABEL="$PREFIX.oldcrawl"; LOG="$DATA/crawl.log"; DONE="$DATA/DONE"; FATAL="$DATA/STOP_FATAL"
@@ -42,7 +43,7 @@ start)
     if [ "$FROM" -le "$t" ] && [ "$f" -le "$TO" ]; then echo "range $FROM-$TO overlaps the installed range $f-$t"; exit 1; fi
   done < <(installed_ranges)
   if [ -x "$REPO/.venv/bin/python" ]; then
-    BASE_PY="$("$REPO/.venv/bin/python" -c 'import sys; print(sys.base_executable)')"
+    BASE_PY="$("$REPO/.venv/bin/python" -c 'import sys; print(sys._base_executable)')"
   else
     BASE_PY="$(command -v python3)"
   fi
@@ -117,5 +118,5 @@ stop)
   echo "progress is kept in $DATA/raw; 'scripts/mac_crawl.sh start $FROM $TO' resumes"
   ;;
 
-*) echo "usage: $0 start [from to] | status | stop [from to]"; exit 2 ;;
+*) echo "$USAGE"; exit 2 ;;
 esac

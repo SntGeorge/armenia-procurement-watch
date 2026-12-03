@@ -11,10 +11,11 @@ from pathlib import Path
 
 DEFAULTS: dict = {
     "min_lots_for_buyer_ranking": 20,
-    "decoy": {"ratio": 10.0, "min_decoy_bids": 1},
+    "junk_bid": {"ratio": 10.0},
     "repeat_winner": {"min_share": 0.5, "min_won_lots": 20, "min_tenders": 3},
     "co_bidding": {"min_joint_tenders": 8, "min_conditional_share": 0.7, "min_lift": 3.0, "min_distinct_buyers": 2},
     "low_price_drop": {"max_drop_pct": 1.0, "min_valid_bids": 3},
+    "single_bid_no_drop": {"max_drop_pct": 1.0},
 }
 
 DEFAULT_PATH = Path("config/flags.json")

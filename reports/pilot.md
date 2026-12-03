@@ -52,7 +52,7 @@ Codes appearing in more than one tender (re-launch signal): {'codes_seen_more_th
 | check | count |
 |---|---|
 | ...of which rejected | 3816 |
-| bid_first_value_ge_10x_estimate | 4616 |
+| bid_first_value_ge_junk_ratio | 4616 |
 | bid_first_value_ge_1e12 | 91 |
 | bid_in_other_currency_than_estimate | 13 |
 | bid_with_zero_estimate | 67 |

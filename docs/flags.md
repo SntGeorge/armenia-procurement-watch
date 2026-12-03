@@ -11,6 +11,7 @@ The lot is judged by its own bids (`outcomes.py`), not by the tender status. The
 - **Formula:** exactly one bid submitted in the lot and it was not rejected (outcome `won`).
 - **Threshold:** `n_submitted == 1 and n_valid == 1`. The headline number is the share of such lots among lots with a valid bid.
   Per buyer, only buyers with at least 20 lots are ranked.
+  Junk bids (see 3) are not counted as submitted.
 - **Caveat:** niche goods, tiny lots, regional buyers and short deadlines give single bids without any wrongdoing; compare a buyer with
   buyers of the same size and type before reading anything into the share. This is the closest equivalent of OCP's R018 on our data;
   the Cardinal version on OCDS is still to do.
@@ -24,15 +25,36 @@ The lot is judged by its own bids (`outcomes.py`), not by the tender status. The
   equal "exactly one valid bid", the metric used in `reports/pilot.md`.
 
 ## Thresholds (config)
-All thresholds live in `config/flags.json` (defaults in `src/apw/flags_config.py`; the file overrides them key by key, unknown keys or negative numbers are an error).
+Thresholds below are per flag; all of them live in `config/flags.json` (defaults in `src/apw/flags_config.py`; the file overrides them key by key, unknown keys or negative numbers are an error).
 The summary prints the thresholds it was computed with. Changing a threshold changes the flag: change it in a commit, with a reason.
 
-## 3. Decoy bid (`decoy`)
-- **Formula:** a bid whose **last** price (incl. VAT) is at least `decoy.ratio` times the lot's estimated price, same currency. Default 10x.
-  Bids with an estimate of 0 or in another currency than the estimate are skipped. Population: all lots with bids (also lots where all bids were rejected).
-- **Caveat:** an extra zero typed by mistake looks the same. On our data **every** such bid was rejected, so the flag mostly marks the automatic
-  "above the estimate" rejection. Read it together with the number of valid bids left: a decoy in a lot that ends with one valid bid
-  is more interesting than a decoy in a lot with several valid bids. The summary shows that split.
+## Price basis (checked on the data)
+- **Places** on the site follow the value **without VAT** (`last_value`): in 100% of 85,243 lots with several priced bids the places are ordered by it,
+  but only 86% are ordered by the price incl. VAT. A bidder who is a VAT payer can hold place 1 with a higher price incl. VAT.
+- **The estimate** is compared with the price **including VAT** (`last_price`): no winner with VAT is above the estimate, and of 20,715 bids
+  with `value <= estimate < price` 20,712 were rejected. So "above the estimate" always uses `last_price`, and "cheaper than" uses `last_value`.
+- Example `tid 16951, lot 20` (test `test_tid_16951_lot_20_...`): place 1 = 150,000 + 20% VAT = 180,000 (rejected), place 2 = 170,000 (valid, no VAT), estimate 250,000.
+
+## 3. Junk bid (`junk_bid`): information, not a risk flag
+- **Formula:** a bid whose last price (incl. VAT) is at least `junk_bid.ratio` times the lot's estimated price, same currency. Default 10x.
+  Estimates of 0 or in another currency are not comparable: such bids stay real.
+- **Use:** junk bids are **not participants**. `n_submitted_real` excludes them, and `single_bid`, `eliminated_to_one`, `low_price_drop`,
+  `repeat_winner` and `co_bidding` are computed on the real bids. A lot whose only bids are junk has no real participant and is not in any share.
+- **Caveat:** an extra zero typed by mistake looks the same. Every junk bid on our data was rejected. The summary counts junk bids and the lots that have them,
+  split by the number of real valid bids left. It does not call them a risk.
+
+## 3a. Cheaper bid rejected (`cheaper_rejected`)
+- **Formula:** a real bid was rejected, its value without VAT is below that of the best valid bid (the winner, or the lowest-place valid bid
+  when place 1 was rejected) and its price incl. VAT is not above the estimate.
+- **Reading:** the bid was removed for a reason other than the price. Because places follow the value without VAT, this can only happen in lots
+  where place 1 (or the places above the best valid one) was rejected, as in `tid 16951, lot 20`.
+- **Caveat:** the reason is in the protocol PDF (not collected): missing documents or formal non-compliance are common. A flag is a reason to read the protocol, not a finding.
+
+## 3b. One real bidder, no price drop (`single_bid_no_drop`)
+- **Formula:** `single_bid` (one real bid, valid) and the winner's price is less than `single_bid_no_drop.max_drop_pct` % (default 1) below the estimate.
+  Population: single-bid lots with a comparable price.
+- **Caveat:** most single-bid lots have no drop at all (nobody to compete with), so this flag is common (see the summary) and weak alone;
+  use it to sort, together with the buyer's share. A niche supplier may simply bid at a well-set estimate.
 
 ## 4. Small price drop (`low_price_drop`)
 - **Formula:** `(estimate - winner price) / estimate * 100` is below `low_price_drop.max_drop_pct` (default 1 %), for lots with a winner

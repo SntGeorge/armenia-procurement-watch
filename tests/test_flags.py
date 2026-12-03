@@ -75,7 +75,8 @@ def test_public_summary_has_no_names_or_ids_and_counts_affected_buyers():
 from decimal import Decimal as D  # noqa: E402
 
 from apw.flags_config import DEFAULTS, load_config  # noqa: E402
-from apw.flags_extra import co_bidding, lot_decoy, lot_price_drop, repeat_winners  # noqa: E402
+from apw.flags_extra import co_bidding, lot_price_drop, repeat_winners  # noqa: E402
+from apw.outcomes import lots_of  # noqa: E402
 
 
 def pbid(lot, place, last, est, rejected=False, supplier=1, ie=False, cur="AMD"):
@@ -84,16 +85,59 @@ def pbid(lot, place, last, est, rejected=False, supplier=1, ie=False, cur="AMD")
                participant_status="Rejected" if rejected else "", rejected=rejected)
 
 
-def test_decoy_uses_last_price_ratio_and_skips_zero_or_foreign_estimate():
+def vbid(place, value, vat, est, rejected=False, supplier=1):
+    """Bid with value without VAT and price incl. VAT, as on the site."""
+    return Bid(tid=1, lot_no=20, place=place, supplier_id=supplier, supplier_name=f"S{supplier}", estimated_price=D(est),
+               last_value=D(value), last_vat_pct=D(vat), last_price=D(value) * (1 + D(vat) / 100),
+               estimated_currency="AMD", last_currency="AMD", participant_status="Rejected" if rejected else "", rejected=rejected)
+
+
+def test_junk_bid_is_not_a_participant():
     cfg = load_config(None)
-    assert lot_decoy([pbid(1, 1, 100, 100), pbid(1, 2, 1000, 100, True)], cfg)["decoy"]      # exactly 10x
-    assert not lot_decoy([pbid(1, 1, 999, 100)], cfg)["decoy"]
-    assert not lot_decoy([pbid(1, 1, 5000, 0)], cfg)["decoy"]                                # estimate 0: not comparable
+    from apw.flags_extra import is_junk
+    assert is_junk(pbid(1, 1, 1000, 100), cfg) is True and not is_junk(pbid(1, 1, 999, 100), cfg)       # exactly 10x
+    assert not is_junk(pbid(1, 1, 5000, 0), cfg)                                                           # estimate 0: not comparable
     b = pbid(1, 1, 5000, 100)
     b.last_currency = "USD"
-    assert not lot_decoy([b], cfg)["decoy"]
-    r = lot_decoy([pbid(1, 1, 100, 100), pbid(1, 2, 5000, 100, True)], cfg)
-    assert r["n_decoy_bids"] == 1 and r["decoy_rejected"] == 1 and r["max_ratio"] == 50.0
+    assert not is_junk(b, cfg)
+    # tid 37603 lot 7: estimate 60000, winner 60000, two rejected bids of 8e8 and 5.76e11 -> ONE real participant
+    f = lot_flags([pbid(7, 1, 60000, 60000), pbid(7, 2, 800000000, 60000, True), pbid(7, 3, 576000000000, 60000, True)])
+    assert f["n_submitted_raw"] == 3 and f["n_junk"] == 2 and f["n_submitted"] == 1
+    assert f["single_bid"] and not f["eliminated_to_one"] and f["outcome"] == "won"
+    # a real rejected bid keeps eliminated_to_one
+    f = lot_flags([pbid(7, 1, 60000, 60000), pbid(7, 2, 70000, 60000, True)])
+    assert f["eliminated_to_one"] and not f["single_bid"]
+    # only junk bids: nobody real took part
+    f = lot_flags([pbid(7, 1, 900000, 60000, True)])
+    assert f["n_submitted"] == 0 and f["outcome"] == "no_valid_bid" and not f["single_bid"]
+
+
+def test_tid_16951_lot_20_cheaper_rejected_places_follow_value_without_vat():
+    # place 1 rejected: 150000 without VAT (180000 with VAT 20%); place 2 valid: 170000, no VAT; place 3 rejected: 260000; estimate 250000
+    bids = [vbid(1, 150000, 20, 250000, True, 1), vbid(2, 170000, 0, 250000, False, 2), vbid(3, 260000, 0, 250000, True, 3)]
+    # the site ranks by value without VAT: ascending values, but NOT ascending prices incl. VAT
+    assert [b.last_value for b in bids] == sorted(b.last_value for b in bids)
+    assert bids[0].last_price > bids[1].last_price
+    f = lot_flags(bids)
+    assert f["outcome"] == "winner_unclear" and f["n_submitted"] == 3 and f["n_valid"] == 1
+    assert f["eliminated_to_one"] and f["n_cheaper_rejected"] == 1 and f["n_junk"] == 0
+    # the estimate is compared with the price incl. VAT: 260000 > 250000 so place 3 is not a "cheaper" rejection by definition
+    assert vbid(3, 260000, 0, 250000).last_price > D(250000)
+    # a rejected bid above the estimate (incl. VAT) is not flagged even if its value without VAT is below the winner's
+    pricey = [vbid(1, 210000, 20, 250000, True, 1), vbid(2, 220000, 0, 250000, False, 2)]  # 252000 incl. VAT > estimate
+    assert lot_flags(pricey)["n_cheaper_rejected"] == 0
+    # normal lot: winner is place 1, nothing is cheaper
+    assert lot_flags([vbid(1, 100000, 0, 250000), vbid(2, 120000, 0, 250000, True)])["n_cheaper_rejected"] == 0
+
+
+def test_single_bid_no_drop_combination():
+    cfg = load_config(None)
+    assert lot_flags([pbid(1, 1, 995, 1000)], cfg)["single_bid_no_drop"] is True       # 0.5 % below the estimate
+    assert lot_flags([pbid(1, 1, 990, 1000)], cfg)["single_bid_no_drop"] is False      # exactly 1 %: not below the threshold
+    assert lot_flags([pbid(1, 1, 1000, 1000), pbid(1, 2, 1000, 1000)], cfg)["single_bid_no_drop"] is False  # two real bidders
+    assert lot_flags([pbid(1, 1, 80, 0)], cfg)["single_bid_no_drop"] is False          # no comparable estimate
+    # junk bids do not make it a competition: one real bidder remains
+    assert lot_flags([pbid(1, 1, 1000, 1000), pbid(1, 2, 50000, 1000, True)], cfg)["single_bid_no_drop"] is True
 
 
 def test_low_price_drop_needs_winner_and_enough_valid_bids():
@@ -109,14 +153,14 @@ def test_low_price_drop_needs_winner_and_enough_valid_bids():
 def test_config_defaults_override_and_validation(tmp_path):
     assert load_config(tmp_path / "missing.json") == DEFAULTS
     f = tmp_path / "c.json"
-    f.write_text('{"decoy": {"ratio": 5}}')
+    f.write_text('{"junk_bid": {"ratio": 5}}')
     c = load_config(f)
-    assert c["decoy"]["ratio"] == 5 and c["decoy"]["min_decoy_bids"] == 1 and c["low_price_drop"] == DEFAULTS["low_price_drop"]
-    f.write_text('{"decoy": {"ratioo": 5}}')
+    assert c["junk_bid"]["ratio"] == 5 and c["low_price_drop"] == DEFAULTS["low_price_drop"]
+    f.write_text('{"junk_bid": {"ratioo": 5}}')
     import pytest
     with pytest.raises(ValueError):
         load_config(f)
-    f.write_text('{"decoy": {"ratio": -1}}')
+    f.write_text('{"junk_bid": {"ratio": -1}}')
     with pytest.raises(ValueError):
         load_config(f)
 
@@ -169,3 +213,22 @@ def test_summary_extra_section_has_no_names_or_ids():
     assert "Secret Buyer" not in text and "424242" not in text and "S424242" not in text
     assert s["extra_flags"]["repeat_winner"]["pairs_flagged"] == 1 and "thresholds" in public_summary(s)
     assert s["_lots"] == [] or all("flags" in r for r in s["_lots"])
+
+
+def test_real_page_tid_16951_lot_20():
+    """The saved page itself (tests/fixtures/tid_16951_Finished.html.gz), not hand-made bids."""
+    from pathlib import Path
+
+    from apw.parse import parse_file
+    r = parse_file(Path(__file__).parent / "fixtures" / "tid_16951_Finished.html.gz")
+    bids = sorted(lots_of(r)[20], key=lambda b: b.place)
+    assert [(b.place, b.rejected, float(b.last_value), float(b.last_price)) for b in bids] == [
+        (1, True, 150000.0, 180000.0), (2, False, 170000.0, 170000.0), (3, True, 260000.0, 260000.0)]
+    assert all(float(b.estimated_price) == 250000.0 for b in bids)
+    # places follow the value without VAT, the estimate is compared with the price incl. VAT
+    assert [b.last_value for b in bids] == sorted(b.last_value for b in bids) and bids[0].last_price > bids[1].last_price
+    f = lot_flags(bids)
+    assert f["outcome"] == "winner_unclear" and f["eliminated_to_one"] and f["n_cheaper_rejected"] == 1 and f["n_junk"] == 0
+    s = analyse_results([r])
+    row = [x for x in s["_lots"] if x["lot_no"] == 20][0]
+    assert row["flags"] == "eliminated_to_one;cheaper_rejected" and row["n_cheaper_rejected"] == 1

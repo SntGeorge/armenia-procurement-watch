@@ -4,6 +4,7 @@
 # as raw-next.tar first; only then is the old raw.tar removed and raw-next.tar renamed. Restore takes raw.tar,
 # or raw-next.tar if a run died between delete and rename.
 set -euo pipefail
+case "${1:-}" in restore|save|fresh) [ $# -eq 1 ] || { echo "usage: $0 restore | save | fresh"; exit 2; } ;; *) echo "usage: $0 restore | save | fresh"; exit 2 ;; esac
 REPO="${GITHUB_REPOSITORY:?}"
 TAG=raw-data
 

@@ -2,6 +2,7 @@
 # Daily update: new tids + re-check tenders that can still change, then refresh the quality report.
 # Meant to be run by launchd (see scripts/install_launchd.sh) but safe to run by hand.
 set -u
+[ $# -eq 0 ] || { echo "usage: $0   (no arguments; runs the daily update, log in logs/daily.log)"; exit 2; }
 cd "$(dirname "$0")/.."
 mkdir -p logs
 LOG=logs/daily.log

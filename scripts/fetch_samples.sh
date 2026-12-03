@@ -5,6 +5,7 @@
 # Polite: 1 request per 2 s, clear User-Agent, follows <= 3 redirects, stops on first non-200.
 # Output name: tests/fixtures/tid_<tid>_<Status>.html.gz  (status read from the page itself)
 set -euo pipefail
+for a in "$@"; do case "$a" in ''|*[!0-9]*) echo "usage: $0 [tid ...]   (tids are numbers; no tids = the default samples)"; exit 2 ;; esac; done
 cd "$(dirname "$0")/.."
 UA="armenia-procurement-watch/0.1 (research; https://github.com/SntGeorge)"
 DEFAULT="1 100 500 3000 34000 35500 37000 38000 40000 40500 42000 43500 44000 45000 46000 47000 48500 48800 48900 49000"

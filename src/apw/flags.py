@@ -1,5 +1,5 @@
-"""Red flags: lot-level competition indicators (single bid, all but one eliminated), decoy bids, small price drop,
-repeat winner per buyer and co-bidding pairs.
+"""Red flags: lot-level competition indicators (single bid, all but one eliminated), junk bids (information),
+cheaper bid rejected, small price drop, one bidder without a drop, repeat winner per buyer and co-bidding pairs.
 
 Every flag is a RISK INDICATOR, not proof of anything. A flagged lot can be perfectly ordinary
 (a niche product, a small buyer, a short deadline). Formulas, thresholds and caveats: ``docs/flags.md``.
@@ -25,7 +25,7 @@ from pathlib import Path
 from apw.buyers import load_synonyms, normalize
 from apw.collect import load_index
 from apw.flags_config import DEFAULTS, load_config
-from apw.flags_extra import co_bidding, lot_decoy, lot_price_drop, percentile, repeat_winners
+from apw.flags_extra import co_bidding, lot_cheaper_rejected, lot_price_drop, percentile, repeat_winners, split_junk, winner_drop
 from apw.outcomes import lot_outcome, lots_of
 from apw.parse import ParseResult, parse_file
 from apw.statuses import status_group
@@ -48,12 +48,12 @@ FLAGS: dict[str, dict[str, str]] = {
                   "(it is in the protocol PDF, out of scope for now). Look at WHICH bids were rejected before reading anything into it. "
                   "Most rejected bids are above the estimate, so this flag largely reflects an automatic price check.",
     },
-    "decoy": {
-        "title": "Decoy bid",
+    "junk_bid": {
+        "title": "Junk bid (information, not a risk flag)",
         "formula": "a bid whose last price (incl. VAT) is at least `ratio` times the lot's estimated price (same currency)",
-        "threshold": "last_price >= decoy.ratio * estimated_price (default 10), at least decoy.min_decoy_bids such bids",
-        "caveat": "A typing error (an extra zero) looks the same. Estimates of 0 or in another currency are skipped. "
-                  "Population: all lots with bids, including lots where every bid was rejected.",
+        "threshold": "last_price >= junk_bid.ratio * estimated_price (default 10)",
+        "caveat": "Junk bids are not counted as participants: `n_submitted_real` excludes them and single_bid / eliminated_to_one use the real bids. "
+                  "A bid with an extra zero typed by mistake looks the same. Estimates of 0 or in another currency are not comparable, so such bids stay real.",
     },
     "low_price_drop": {
         "title": "Small price drop with several bidders",
@@ -61,6 +61,19 @@ FLAGS: dict[str, dict[str, str]] = {
         "threshold": "(estimate - winner price) / estimate < low_price_drop.max_drop_pct % and n_valid >= low_price_drop.min_valid_bids",
         "caveat": "In a well-estimated market several honest bidders may stay near the estimate. The estimate may be set from the "
                   "same prices. Winner = valid place-1 bid; lots with `winner_unclear` are not in the population.",
+    },
+    "cheaper_rejected": {
+        "title": "Cheaper bid rejected",
+        "formula": "a real bid was rejected although it was cheaper than the best valid bid (value without VAT, the site's ranking) and not above the estimate (price incl. VAT)",
+        "threshold": "exists rejected real bid with last_value < best valid last_value and last_price <= estimate",
+        "caveat": "The reason is in the protocol PDF (not collected): missing documents or a formal non-compliance are common reasons. "
+                  "Possible only where place 1 was rejected, because places follow the value without VAT.",
+    },
+    "single_bid_no_drop": {
+        "title": "One real bidder and no price drop",
+        "formula": "exactly one real bid (valid) and the winner's price is less than `max_drop_pct` % below the estimate",
+        "threshold": "single_bid and (estimate - price) / estimate < single_bid_no_drop.max_drop_pct %",
+        "caveat": "A buyer may set the estimate close to the market price and a niche supplier bid exactly at it. Combination flag: both parts are weak alone.",
     },
     "repeat_winner": {
         "title": "Repeat winner at a buyer",
@@ -82,19 +95,25 @@ FLAGS: dict[str, dict[str, str]] = {
 
 
 def lot_flags(bids, cfg: dict | None = None) -> dict:
-    """Facts and flags of one lot (``bids`` = the lot's Bid objects). With ``cfg`` the price flags are added too."""
-    n_sub = len(bids)
-    n_valid = sum(not b.rejected for b in bids)
-    outcome = lot_outcome(bids)
-    out = {"n_submitted": n_sub, "n_valid": n_valid, "outcome": outcome,
-           "single_bid": n_sub == 1 and n_valid == 1,
-           "eliminated_to_one": n_sub >= 2 and n_valid == 1}
-    if cfg is not None:
-        out.update(lot_decoy(bids, cfg))
-        d = lot_price_drop(bids, cfg)
-        out["drop_pct"] = None if d is None else d["drop_pct"]
-        out["low_price_drop"] = bool(d and d["low_price_drop"])
-    return out
+    """Facts and flags of one lot (``bids`` = the lot's Bid objects).
+
+    Junk bids (>= junk_bid.ratio x estimate) are not participants: counts, outcome and flags use the real bids only.
+    """
+    cfg = cfg or load_config(None)
+    real, junk = split_junk(list(bids), cfg)
+    n_sub = len(real)
+    n_valid = sum(not b.rejected for b in real)
+    drop = winner_drop(real)
+    price_drop = lot_price_drop(real, cfg)
+    single = n_sub == 1 and n_valid == 1
+    return {"n_submitted_raw": len(bids), "n_junk": len(junk), "n_junk_not_rejected": sum(not b.rejected for b in junk),
+            "max_junk_ratio": float(max((b.last_price / b.estimated_price for b in junk), default=0)),
+            "n_submitted": n_sub, "n_valid": n_valid, "outcome": lot_outcome(real),
+            "single_bid": single, "eliminated_to_one": n_sub >= 2 and n_valid == 1,
+            "drop_pct": drop, "low_price_drop": bool(price_drop and price_drop["low_price_drop"]),
+            "in_low_drop_population": price_drop is not None,
+            "single_bid_no_drop": bool(single and drop is not None and drop < float(cfg["single_bid_no_drop"]["max_drop_pct"])),
+            "n_cheaper_rejected": lot_cheaper_rejected(real), "has_rejected": n_sub > n_valid}
 
 
 def analyse(raw_dir: str | Path, synonyms_path: str | Path | None = None, config: dict | None = None) -> dict:
@@ -128,26 +147,36 @@ def analyse_results(results: list[ParseResult], synonyms: dict[str, str] | None 
                 f = lot_flags(bids, cfg)
                 c["lots_with_bids"] += 1
                 c[f"outcome_{f['outcome']}"] += 1
+                if f["n_submitted"] == 0:
+                    c["lots_only_junk_bids"] += 1
                 if gname == "awarded":
                     extra["lots_with_bids"] += 1
-                    extra["decoy_lots"] += f["decoy"]
-                    extra["decoy_bids"] += f["n_decoy_bids"]
-                    extra["decoy_bids_rejected"] += f["decoy_rejected"]
-                    if f["decoy"]:
-                        extra["decoy_lots_valid_" + ("0" if f["n_valid"] == 0 else "1" if f["n_valid"] == 1 else "2plus")] += 1
-                    if f["drop_pct"] is not None:
+                    extra["junk_lots"] += f["n_junk"] > 0
+                    extra["junk_bids"] += f["n_junk"]
+                    extra["junk_bids_not_rejected"] += f["n_junk_not_rejected"]
+                    if f["n_junk"]:
+                        extra["junk_lots_real_valid_" + ("0" if f["n_valid"] == 0 else "1" if f["n_valid"] == 1 else "2plus")] += 1
+                    if f["in_low_drop_population"]:
                         extra["drop_population"] += 1
                         extra["low_price_drop"] += f["low_price_drop"]
+                    if f["drop_pct"] is not None:
                         drops.append(f["drop_pct"])
-                    names = [k for k in ("single_bid", "eliminated_to_one", "decoy", "low_price_drop") if f[k]]
+                    if f["single_bid"] and f["drop_pct"] is not None:
+                        extra["sbnd_population"] += 1
+                    extra["sbnd"] += f["single_bid_no_drop"]
+                    if f["has_rejected"] and f["n_valid"]:
+                        extra["rejected_population"] += 1
+                    names = [k for k in ("single_bid", "eliminated_to_one", "low_price_drop", "single_bid_no_drop") if f[k]]
+                    if f["n_cheaper_rejected"]:
+                        names.append("cheaper_rejected")
                     if names:
                         valid = next((b for b in bids if not b.rejected), None)
                         flagged[(r.tender.tid, lot_no)] = {
                             "tid": r.tender.tid, "code": r.tender.code, "lot_no": lot_no, "buyer": buyer.name,
-                            "n_submitted": f["n_submitted"], "n_valid": f["n_valid"], "outcome": f["outcome"],
-                            "flags": ";".join(names),
+                            "n_submitted_raw": f["n_submitted_raw"], "n_submitted_real": f["n_submitted"], "n_valid": f["n_valid"],
+                            "outcome": f["outcome"], "flags": ";".join(names),
                             "drop_pct": "" if f["drop_pct"] is None else round(f["drop_pct"], 2),
-                            "max_decoy_ratio": round(f["max_ratio"], 1) if f["decoy"] else "",
+                            "n_junk_bids": f["n_junk"], "n_cheaper_rejected": f["n_cheaper_rejected"],
                             # no profile of private persons: individual entrepreneurs keep no supplier id here
                             "valid_supplier_id": "" if valid is None or valid.is_individual_entrepreneur else (valid.supplier_id or ""),
                         }
@@ -156,7 +185,10 @@ def analyse_results(results: list[ParseResult], synonyms: dict[str, str] | None 
                 c["lots_with_valid_bid"] += 1
                 c["single_bid"] += f["single_bid"]
                 c["eliminated_to_one"] += f["eliminated_to_one"]
+                c["single_bid_no_drop"] += f["single_bid_no_drop"]
+                c["cheaper_rejected"] += f["n_cheaper_rejected"] > 0
                 if gname == "awarded":
+                    extra["cheaper_rejected"] += f["n_cheaper_rejected"] > 0
                     bk = buyers[buyer.key]
                     bk["display"], bk["ambiguous"] = buyer.name, buyer.ambiguous
                     bk["lots_with_valid_bid"] += 1
@@ -166,10 +198,14 @@ def analyse_results(results: list[ParseResult], synonyms: dict[str, str] | None 
         base = c["lots_with_valid_bid"]
         summary["groups"][gname] = {
             "tenders": c["tenders"], "lots_with_bids": c["lots_with_bids"], "lots_with_valid_bid": base,
-            "lots_no_valid_bid": c["outcome_no_valid_bid"],
+            "lots_no_valid_bid": c["outcome_no_valid_bid"], "lots_only_junk_bids": c["lots_only_junk_bids"],
             "single_bid": c["single_bid"], "single_bid_pct": round(100 * c["single_bid"] / base, 2) if base else 0.0,
             "eliminated_to_one": c["eliminated_to_one"],
             "eliminated_to_one_pct": round(100 * c["eliminated_to_one"] / base, 2) if base else 0.0,
+            "single_bid_no_drop": c["single_bid_no_drop"],
+            "single_bid_no_drop_pct": round(100 * c["single_bid_no_drop"] / base, 2) if base else 0.0,
+            "cheaper_rejected": c["cheaper_rejected"],
+            "cheaper_rejected_pct": round(100 * c["cheaper_rejected"] / base, 2) if base else 0.0,
             "exactly_one_valid_pct": round(100 * (c["single_bid"] + c["eliminated_to_one"]) / base, 2) if base else 0.0,
         }
     buyer_rows = []
@@ -186,19 +222,26 @@ def analyse_results(results: list[ParseResult], synonyms: dict[str, str] | None 
     summary["buyers_ranked"] = len(ranked)
     summary["top_buyers_single_bid"] = sorted(ranked, key=lambda x: (-x["single_bid_pct"], -x["lots_with_valid_bid"]))[:10]
     summary["top_buyers_eliminated_to_one"] = sorted(ranked, key=lambda x: (-x["eliminated_to_one_pct"], -x["lots_with_valid_bid"]))[:10]
-    summary["by_tender_status"] = _by_status(results)
+    summary["by_tender_status"] = _by_status(results, cfg)
     summary["buyers_overview"] = _buyers_overview(buyer_rows, min_lots)
     drops.sort()
     n_lots, n_drop = extra["lots_with_bids"], extra["drop_population"]
     rw_summary, rw_pairs = repeat_winners(results, synonyms, cfg)
     cb_summary, cb_pairs = co_bidding(results, synonyms, cfg)
+    g = summary["groups"]["awarded"]
     summary["extra_flags"] = {
         "population": "awarded tenders",
-        "decoy": {"lots_with_bids": n_lots, "decoy_lots": extra["decoy_lots"],
-                  "decoy_lots_pct": round(100 * extra["decoy_lots"] / n_lots, 2) if n_lots else 0.0,
-                  "decoy_bids": extra["decoy_bids"], "decoy_bids_rejected": extra["decoy_bids_rejected"],
-                  "decoy_lots_by_valid_bids": {"0": extra["decoy_lots_valid_0"], "1": extra["decoy_lots_valid_1"],
-                                               "2 or more": extra["decoy_lots_valid_2plus"]}},
+        "junk_bid": {"lots_with_bids": n_lots, "lots_with_junk_bids": extra["junk_lots"],
+                     "lots_with_junk_bids_pct": round(100 * extra["junk_lots"] / n_lots, 2) if n_lots else 0.0,
+                     "junk_bids": extra["junk_bids"], "junk_bids_not_rejected": extra["junk_bids_not_rejected"],
+                     "junk_lots_by_real_valid_bids": {"0": extra["junk_lots_real_valid_0"], "1": extra["junk_lots_real_valid_1"],
+                                                      "2 or more": extra["junk_lots_real_valid_2plus"]}},
+        "cheaper_rejected": {"lots_with_valid_bid": g["lots_with_valid_bid"], "lots_with_a_rejected_real_bid": extra["rejected_population"],
+                             "flagged": extra["cheaper_rejected"],
+                             "flagged_pct_of_lots_with_valid_bid": g["cheaper_rejected_pct"],
+                             "flagged_pct_of_lots_with_a_rejected_bid": round(100 * extra["cheaper_rejected"] / extra["rejected_population"], 2) if extra["rejected_population"] else 0.0},
+        "single_bid_no_drop": {"single_bid_lots_with_comparable_price": extra["sbnd_population"], "flagged": extra["sbnd"],
+                               "flagged_pct_of_those": round(100 * extra["sbnd"] / extra["sbnd_population"], 2) if extra["sbnd_population"] else 0.0},
         "low_price_drop": {"lots_in_population": n_drop, "flagged": extra["low_price_drop"],
                            "flagged_pct": round(100 * extra["low_price_drop"] / n_drop, 2) if n_drop else 0.0,
                            "winner_drop_percentiles_pct": {str(p): percentile(drops, p) for p in (1, 5, 10, 25, 50, 75, 90)}},
@@ -212,11 +255,11 @@ def analyse_results(results: list[ParseResult], synonyms: dict[str, str] | None 
     return summary
 
 
-def _by_status(results: list[ParseResult]) -> dict:
+def _by_status(results: list[ParseResult], cfg: dict | None = None) -> dict:
     out: dict[str, Counter] = defaultdict(Counter)
     for r in results:
         for bids in lots_of(r).values():
-            f = lot_flags(bids)
+            f = lot_flags(bids, cfg)
             if f["n_valid"] == 0:
                 continue
             c = out[str(r.tender.status)]
@@ -294,17 +337,22 @@ def to_markdown_public(s: dict) -> str:
 def _extra_markdown(p: dict) -> list[str]:
     """Aggregate numbers of the second batch (no names, no ids)."""
     e, t = p["extra_flags"], p["thresholds"]
-    d, lp, rw, cb = e["decoy"], e["low_price_drop"], e["repeat_winner"], e["co_bidding"]
+    j, cr, sb, lp, rw, cb = e["junk_bid"], e["cheaper_rejected"], e["single_bid_no_drop"], e["low_price_drop"], e["repeat_winner"], e["co_bidding"]
     pc = lp["winner_drop_percentiles_pct"]
-    return ["## Second batch (awarded tenders)", "",
-            f"Thresholds used: `{json.dumps({k: t[k] for k in ('decoy', 'repeat_winner', 'co_bidding', 'low_price_drop')})}` (config/flags.json).", "",
-            f"- **Decoy bids** (last price >= {t['decoy']['ratio']}x estimate): {d['decoy_lots']} of {d['lots_with_bids']} lots with bids ({d['decoy_lots_pct']}%); "
-            f"{d['decoy_bids']} such bids, {d['decoy_bids_rejected']} of them rejected. Decoy lots by number of valid bids left: "
-            f"0: {d['decoy_lots_by_valid_bids']['0']}, 1: {d['decoy_lots_by_valid_bids']['1']}, 2 or more: {d['decoy_lots_by_valid_bids']['2 or more']}.",
+    jv = j["junk_lots_by_real_valid_bids"]
+    return ["## More flags (awarded tenders)", "",
+            f"Thresholds used: `{json.dumps({k: t[k] for k in ('junk_bid', 'repeat_winner', 'co_bidding', 'low_price_drop', 'single_bid_no_drop')})}` (config/flags.json).", "",
+            f"- **Junk bids** (information, not a risk flag; last price >= {t['junk_bid']['ratio']}x estimate, not counted as participants): "
+            f"{j['lots_with_junk_bids']} of {j['lots_with_bids']} lots with bids ({j['lots_with_junk_bids_pct']}%); {j['junk_bids']} such bids, "
+            f"{j['junk_bids_not_rejected']} of them not rejected. Lots with junk bids by number of real valid bids: 0: {jv['0']}, 1: {jv['1']}, 2 or more: {jv['2 or more']}.",
+            f"- **Cheaper bid rejected**: {cr['flagged']} lots ({cr['flagged_pct_of_lots_with_valid_bid']}% of lots with a valid bid; "
+            f"{cr['flagged_pct_of_lots_with_a_rejected_bid']}% of the {cr['lots_with_a_rejected_real_bid']} lots that have a rejected real bid).",
+            f"- **One real bidder, no price drop** (< {t['single_bid_no_drop']['max_drop_pct']}% below estimate): {sb['flagged']} of {sb['single_bid_lots_with_comparable_price']} "
+            f"single-bid lots with a comparable price ({sb['flagged_pct_of_those']}%).",
             f"- **Small price drop** (winner < {t['low_price_drop']['max_drop_pct']}% below estimate, >= {t['low_price_drop']['min_valid_bids']} valid bids): "
-            f"{lp['flagged']} of {lp['lots_in_population']} lots ({lp['flagged_pct']}%). Winner's drop percentiles 1/5/10/25/50/75/90: "
+            f"{lp['flagged']} of {lp['lots_in_population']} lots ({lp['flagged_pct']}%). Percentiles 1/5/10/25/50/75/90 of the winner's drop over all lots with a comparable winner: "
             f"{pc['1']} / {pc['5']} / {pc['10']} / {pc['25']} / {pc['50']} / {pc['75']} / {pc['90']} %.",
-            f"- **Repeat winner** (share >= {int(t['repeat_winner']['min_share'] * 100)}% of a buyer's won lots, buyer >= {t['repeat_winner']['min_won_lots']} won lots): "
+            f"- **Repeat winner** (share >= {int(t['repeat_winner']['min_share'] * 100)}% of a buyer's won lots, buyer >= {t['repeat_winner']['min_won_lots']} won lots, >= {t['repeat_winner']['min_tenders']} tenders): "
             f"{rw['buyers_evaluated']} buyers evaluated, {rw['buyers_flagged']} with a flagged supplier, {rw['pairs_flagged']} buyer-supplier pairs; "
             f"they cover {rw['won_lots_in_flagged_pairs_pct']}% of the won lots of evaluated buyers.",
             f"- **Co-bidding pairs** (>= {t['co_bidding']['min_joint_tenders']} joint tenders, share >= {int(t['co_bidding']['min_conditional_share'] * 100)}%, lift >= {t['co_bidding']['min_lift']}): "

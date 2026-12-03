@@ -5,6 +5,7 @@
 #   scripts/merge_store.sh               build + check + upload (needs `gh auth login`; no crawl/daily run may be active)
 # Best run when the Mac crawls are finished and the cloud crawl is cancelled.
 set -euo pipefail
+if [ $# -gt 1 ] || { [ $# -eq 1 ] && [ "$1" != "--no-upload" ]; }; then echo "usage: $0 [--no-upload]"; exit 2; fi
 
 DATA="$HOME/apw-data"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"

@@ -352,6 +352,16 @@ def parse_file(path: str | Path, *, source_url: str | None = None) -> ParseResul
 # --------------------------------------------------------------------------- CLI
 
 
+MASKED_NAME = "[individual entrepreneur]"
+
+
+def mask_individual_entrepreneurs(bids: list[Bid]) -> list[Bid]:
+    """Copies of ``bids`` for PUBLISHED output: an individual entrepreneur is a private person, so the name is
+    replaced and the supplier id is dropped (it is a stable key to the person). Companies are unchanged."""
+    return [b.model_copy(update={"supplier_name": MASKED_NAME, "supplier_id": None}) if b.is_individual_entrepreneur else b
+            for b in bids]
+
+
 def _write_csv(path: Path, models: list[BaseModel], model_cls: type[BaseModel]) -> None:
     fields = list(model_cls.model_fields)
     with path.open("w", newline="", encoding="utf-8") as fh:
@@ -362,7 +372,8 @@ def _write_csv(path: Path, models: list[BaseModel], model_cls: type[BaseModel]) 
 
 
 def main(argv: list[str] | None = None) -> int:
-    """``python -m apw.parse <fixtures_dir> <out_dir>`` -> tenders/lots/bids CSV for a human check."""
+    """``python -m apw.parse <fixtures_dir> <out_dir>`` -> tenders/lots/bids CSV for a human check.
+    Individual entrepreneurs are masked in bids.csv (name replaced, supplier id empty)."""
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 2:
         print("usage: python -m apw.parse <dir with *.html.gz> <out dir>")
@@ -380,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[warn] {f.name}: {w}")
     _write_csv(out / "tenders.csv", tenders, Tender)
     _write_csv(out / "lots.csv", lots, Lot)
-    _write_csv(out / "bids.csv", bids, Bid)
+    _write_csv(out / "bids.csv", mask_individual_entrepreneurs(bids), Bid)  # names and ids of private persons never leave the parser
     print(f"{len(tenders)} tenders, {len(lots)} lots, {len(bids)} bids, {n_warn} warnings -> {out}")
     return 0
 
