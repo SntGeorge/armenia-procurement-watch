@@ -40,6 +40,12 @@ A lot that has bids but is missing from the "Live" table still gets a row (cpv/t
 | last_value, last_vat_pct, last_price | last bid after the live reverse auction |
 | participant_status / rejected | raw text; empty = not rejected, `Rejected` = rejected |
 
+## Processed tables (`python -m apw.build`)
+`data/processed/tenders.parquet`, `lots.parquet`, `bids.parquet` (git-ignored) have the fields above, sorted by key, with:
+money as DECIMAL(38,8) (exact; the fresh data has up to 6 decimals), VAT percent DECIMAL(9,4), `tenders.fetched_at` (UTC, when the saved page was fetched),
+`bids.row_no` (row order in the page, part of the key). Individual entrepreneurs are masked as in the parser output (name replaced, supplier id empty).
+The build is incremental: only tids whose `fetched_at` changed are parsed again; `--full` rebuilds everything. `_build_report.json` has the counts.
+
 ## Known data oddities (from the pilot)
 - Amounts like `1e16 AMD` and a last price of `0.00` next to a huge last value appear; they are stored as published.
 - The same buyer appears under several spellings (Armenian / English); the page has no buyer id, so buyers are keyed by name for now.

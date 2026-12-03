@@ -232,3 +232,29 @@ def test_real_page_tid_16951_lot_20():
     s = analyse_results([r])
     row = [x for x in s["_lots"] if x["lot_no"] == 20][0]
     assert row["flags"] == "eliminated_to_one;cheaper_rejected" and row["n_cheaper_rejected"] == 1
+
+
+def test_short_submission_flag_floor_histogram_and_buyers():
+    from datetime import datetime, timedelta
+    from apw.flags_extra import short_submission
+    cfg = {"short_submission": {"min_days": 7.5, "floor_days": 6.99, "buyer_min_tenders": 2, "buyer_min_share": 0.5}}
+    t0 = datetime(2026, 1, 1, 12, 0)
+    days = [3.0, 7.0, 7.5, 8.0, 12.0, 20.0]
+    rows = [{"tid": i, "code": f"C{i}", "buyer_key": "a" if i < 3 else "b", "buyer": "A" if i < 3 else "B", "ambiguous": False,
+             "publish_time": t0, "bid_end_time": t0 + timedelta(days=d), "days": d} for i, d in enumerate(days)]
+    summary, flagged, buyers = short_submission(rows, cfg)
+    assert [r["tid"] for r in flagged] == [0, 1]                  # strictly below 7.5: 7.5 itself is not short
+    assert summary["flagged"] == 2 and summary["tenders_with_times"] == 6 and summary["flagged_pct"] == 33.33
+    assert summary["below_floor"] == 1
+    assert sum(summary["days_histogram"].values()) == 6
+    assert summary["days_histogram"]["< 6.99"] == 1 and summary["days_histogram"]["15 and over"] == 1
+    assert summary["buyers"]["evaluated"] == 2 and summary["buyers"]["typically_short"] == 1   # A: 2 of 3 short; B: 0 of 3
+    assert buyers[0]["buyer"] == "A" and buyers[0]["short"] == 2
+
+
+def test_submission_days_needs_both_times():
+    from datetime import datetime
+    from types import SimpleNamespace
+    from apw.flags_extra import submission_days
+    assert submission_days(SimpleNamespace(publish_time=datetime(2026, 1, 1), bid_end_time=datetime(2026, 1, 9))) == 8.0
+    assert submission_days(SimpleNamespace(publish_time=None, bid_end_time=datetime(2026, 1, 9))) is None

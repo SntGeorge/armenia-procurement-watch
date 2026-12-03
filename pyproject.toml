@@ -3,7 +3,7 @@ name = "armenia-procurement-watch"
 version = "0.1.0"
 description = "Open dataset and integrity red flags for Armenian public e-auctions"
 requires-python = ">=3.11"
-dependencies = ["selectolax", "pydantic>=2", "pytest"]
+dependencies = ["selectolax", "pydantic>=2", "duckdb", "pytest"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

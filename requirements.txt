@@ -1,3 +1,4 @@
 selectolax
 pydantic>=2
+duckdb
 pytest

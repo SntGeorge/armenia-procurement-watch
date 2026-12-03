@@ -20,5 +20,15 @@
   },
   "single_bid_no_drop": {
     "max_drop_pct": 1.0
+  },
+  "short_submission": {
+    "min_days": 7.5,
+    "floor_days": 6.99,
+    "buyer_min_tenders": 10,
+    "buyer_min_share": 0.5
+  },
+  "site_totals": {
+    "tenders": 31739,
+    "lots": 370239
   }
 }

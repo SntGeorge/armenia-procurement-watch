@@ -1,0 +1,134 @@
+"""apw.build: raw pages -> Parquet tables, incrementally."""
+from __future__ import annotations
+
+import json
+import shutil
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+duckdb = pytest.importorskip("duckdb")
+
+from apw.build import COLUMNS, build, main, schema  # noqa: E402
+from apw.parse import parse_file  # noqa: E402
+from apw.parse import MASKED_NAME  # noqa: E402
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def make_raw(tmp_path: Path, tids, fetched="2026-12-03T10:00:00+00:00") -> Path:
+    raw = tmp_path / "raw"
+    raw.mkdir(exist_ok=True)
+    rows = []
+    for tid in tids:
+        (src,) = FIXTURES.glob(f"tid_{tid}_*.html.gz")
+        shutil.copy(src, raw / f"{tid}.html.gz")
+        rows.append({"tid": tid, "status": 200, "url": f"https://x/tender_details/by_title/1/tid/{tid}/", "bytes": 1, "fetched_at": fetched})
+    rows.append({"tid": 9, "status": 404, "url": "u", "bytes": 0, "fetched_at": fetched})
+    write_index(raw, rows)
+    return raw
+
+
+def write_index(raw: Path, rows) -> None:
+    (raw / "_index.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+
+
+def q(out: Path, sql: str):
+    con = duckdb.connect()
+    try:
+        return con.execute(sql.replace("{out}", str(out))).fetchall()
+    finally:
+        con.close()
+
+
+def test_tables_have_the_documented_columns_and_types(tmp_path):
+    raw = make_raw(tmp_path, [34000, 39432])
+    out = tmp_path / "p"
+    s = build(raw, out)
+    assert s["rebuilt"] == 2 and s["rows_tenders"] == 2 and s["pages_missing_on_disk"] == 0
+    for t, cols in COLUMNS.items():
+        got = q(out, f"SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM '{{out}}/{t}.parquet')")
+        assert [c for c, _ in got] == cols
+        assert dict(got) == dict(schema()[t])
+    types = dict(q(out, "SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM '{out}/bids.parquet')"))
+    assert types["last_price"] == "DECIMAL(38,8)" and types["rejected"] == "BOOLEAN" and types["supplier_id"] == "BIGINT"
+
+
+def test_rows_match_the_parser_and_money_is_exact(tmp_path):
+    raw = make_raw(tmp_path, [34000, 39432])
+    out = tmp_path / "p"
+    build(raw, out)
+    r = parse_file(raw / "39432.html.gz")
+    assert q(out, "SELECT count(*) FROM '{out}/bids.parquet' WHERE tid = 39432")[0][0] == len(r.bids)
+    assert q(out, "SELECT count(*) FROM '{out}/lots.parquet' WHERE tid = 39432")[0][0] == len(r.lots)
+    # the absurd 34-billion decoy bid keeps every digit (decimal, not float)
+    biggest = max(b.last_price for b in r.bids if b.last_price is not None)
+    got = q(out, "SELECT max(last_price) FROM '{out}/bids.parquet' WHERE tid = 39432")[0][0]
+    assert isinstance(got, Decimal) and got == biggest
+    t = q(out, "SELECT code, status, publish_time, bid_end_time FROM '{out}/tenders.parquet' WHERE tid = 39432")[0]
+    assert (t[0], t[1], t[2], t[3]) == (r.tender.code, r.tender.status, r.tender.publish_time, r.tender.bid_end_time)
+    # sorted by key
+    keys = q(out, "SELECT tid, lot_no, row_no FROM '{out}/bids.parquet'")
+    assert keys == sorted(keys)
+
+
+def test_individual_entrepreneurs_are_masked(tmp_path):
+    raw = make_raw(tmp_path, [34000])
+    out = tmp_path / "p"
+    build(raw, out)
+    rows = q(out, "SELECT supplier_name, supplier_id FROM '{out}/bids.parquet' WHERE is_individual_entrepreneur")
+    assert rows and all(n == MASKED_NAME and i is None for n, i in rows)
+    rows = q(out, "SELECT supplier_name, supplier_id FROM '{out}/bids.parquet' WHERE NOT is_individual_entrepreneur")
+    assert rows and all(n != MASKED_NAME and i is not None for n, i in rows)
+    assert q(out, "SELECT count(*) FROM '{out}/bids.parquet' WHERE supplier_name LIKE '%ԱՁ%'")[0][0] == 0
+
+
+def test_incremental_rebuilds_only_new_and_changed_tids(tmp_path):
+    raw = make_raw(tmp_path, [34000, 39432])
+    out = tmp_path / "p"
+    assert build(raw, out)["rebuilt"] == 2
+    before = (out / "bids.parquet").stat().st_mtime_ns
+    s = build(raw, out)                                                   # nothing changed: nothing parsed, files untouched
+    assert s["rebuilt"] == 0 and (out / "bids.parquet").stat().st_mtime_ns == before and s["rows_tenders"] == 2
+    # a new tid is added
+    (src,) = FIXTURES.glob("tid_40000_*.html.gz")
+    shutil.copy(src, raw / "40000.html.gz")
+    rows = [json.loads(x) for x in (raw / "_index.jsonl").read_text().splitlines()]
+    rows.append({"tid": 40000, "status": 200, "url": "https://x/tender_details/by_title/1/tid/40000/", "bytes": 1, "fetched_at": "2026-12-03T10:00:00+00:00"})
+    write_index(raw, rows)
+    s = build(raw, out)
+    assert (s["rebuilt"], s["new"], s["rows_tenders"]) == (1, 1, 3)
+    # one tid fetched again later: only that one is rebuilt, and its rows are replaced, not duplicated
+    n_bids = s["rows_bids"]
+    for r in rows:
+        if r["tid"] == 39432:
+            r["fetched_at"] = "2026-12-04T10:00:00+00:00"
+    write_index(raw, rows)
+    s = build(raw, out)
+    assert (s["rebuilt"], s["new"], s["rows_bids"]) == (1, 0, n_bids)
+    assert q(out, "SELECT fetched_at FROM '{out}/tenders.parquet' WHERE tid = 39432")[0][0].isoformat() == "2026-12-04T10:00:00"
+    assert q(out, "SELECT count(*) FROM (SELECT tid, lot_no, row_no FROM '{out}/bids.parquet' GROUP BY ALL HAVING count(*) > 1)")[0][0] == 0
+    # --full ignores the stored state
+    assert build(raw, out, full=True)["rebuilt"] == 3
+
+
+def test_a_tid_that_stops_answering_keeps_its_rows(tmp_path):
+    raw = make_raw(tmp_path, [34000, 39432])
+    out = tmp_path / "p"
+    build(raw, out)
+    rows = [json.loads(x) for x in (raw / "_index.jsonl").read_text().splitlines()]
+    for r in rows:
+        if r["tid"] == 34000:
+            r["status"] = 404
+    write_index(raw, rows)
+    s = build(raw, out)
+    assert s["rebuilt"] == 0 and s["rows_tenders"] == 2 and s["stored_tids_not_200_now"] == 1
+
+
+def test_cli_usage_and_run(tmp_path, capsys):
+    assert main([]) == 2 and "usage" in capsys.readouterr().out.lower()
+    raw = make_raw(tmp_path, [34000])
+    assert main([str(raw), str(tmp_path / "p")]) == 0
+    assert "rebuilt 1 tids" in capsys.readouterr().out
+    assert json.loads((tmp_path / "p" / "_build_report.json").read_text())["rows_tenders"] == 1

@@ -60,3 +60,20 @@ def test_readme_findings_are_generated_and_replaced_in_place(tmp_path):
     text = readme.read_text(encoding="utf-8")
     assert text.count(README_START) == 1 and text.count(README_END) == 1
     assert f"{s['tenders']} tenders" in text and "intro" in text and "not proof" in text
+
+
+def test_completeness_against_site_totals(tmp_path):
+    from apw.quality import completeness
+    make_raw(tmp_path, [40000, 39432])
+    cfg = {"site_totals": {"tenders": 10, "lots": 1000}}
+    s = analyse(tmp_path, config=cfg)
+    c = s["completeness_vs_site"]
+    assert c["tenders"] == {"ours": 2, "theirs": 10, "difference": -8, "ours_pct_of_theirs": 20.0}
+    assert c["lots"]["ours"] == s["lots"] and c["lots"]["difference"] == s["lots"] - 1000
+    md = to_markdown(s)
+    assert "Completeness against the site totals" in md and "-8" in md
+    assert completeness(1, 1, None) is None
+    assert analyse(tmp_path, config={})["completeness_vs_site"] is None
+    # the real config carries the totals the site shows
+    from apw.flags_config import load_config
+    assert load_config(None)["site_totals"] == {"tenders": 31739, "lots": 370239}

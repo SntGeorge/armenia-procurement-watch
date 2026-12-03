@@ -25,7 +25,8 @@ from pathlib import Path
 from apw.buyers import load_synonyms, normalize
 from apw.collect import load_index
 from apw.flags_config import DEFAULTS, load_config
-from apw.flags_extra import co_bidding, lot_cheaper_rejected, lot_price_drop, percentile, repeat_winners, split_junk, winner_drop
+from apw.flags_extra import (co_bidding, lot_cheaper_rejected, lot_price_drop, percentile, repeat_winners, short_submission,
+                             split_junk, submission_days, winner_drop)
 from apw.outcomes import lot_outcome, lots_of
 from apw.parse import ParseResult, parse_file
 from apw.statuses import status_group
@@ -74,6 +75,14 @@ FLAGS: dict[str, dict[str, str]] = {
         "formula": "exactly one real bid (valid) and the winner's price is less than `max_drop_pct` % below the estimate",
         "threshold": "single_bid and (estimate - price) / estimate < single_bid_no_drop.max_drop_pct %",
         "caveat": "A buyer may set the estimate close to the market price and a niche supplier bid exactly at it. Combination flag: both parts are weak alone.",
+    },
+    "short_submission": {
+        "title": "Short bidding window",
+        "formula": "fewer than `min_days` days between publish_time and bid_end_time of the tender",
+        "threshold": "(bid_end_time - publish_time) < short_submission.min_days days (default 7.5), awarded tenders with both times",
+        "caveat": "The window has a practical floor of about 7 days: very few tenders are shorter, so the flag marks the buyers who always use "
+                  "the shortest window, not an anomaly. It is common (see the summary) and weak alone; the share per buyer is the signal. "
+                  "Windows below `floor_days` are counted separately as a data check (a bid_end_time before publish_time is a data error).",
     },
     "repeat_winner": {
         "title": "Repeat winner at a buyer",
@@ -132,6 +141,7 @@ def analyse_results(results: list[ParseResult], synonyms: dict[str, str] | None 
     groups = {"awarded": "awarded", "evaluation": "evaluation"}
     summary: dict = {"flag_definitions": FLAGS, "thresholds": cfg, "groups": {}}
     flagged: dict[tuple, dict] = {}
+    short_rows: list[dict] = []
     extra = Counter()
     drops: list[float] = []
     buyers: dict[str, dict] = defaultdict(lambda: {"display": "", "ambiguous": False, "lots_with_valid_bid": 0,
@@ -143,6 +153,11 @@ def analyse_results(results: list[ParseResult], synonyms: dict[str, str] | None 
                 continue
             c["tenders"] += 1
             buyer = normalize(r.tender.procurer or "", synonyms)
+            days = submission_days(r.tender) if gname == "awarded" else None
+            if days is not None:
+                short_rows.append({"tid": r.tender.tid, "code": r.tender.code, "buyer_key": buyer.key, "buyer": buyer.name,
+                                   "ambiguous": buyer.ambiguous, "publish_time": r.tender.publish_time,
+                                   "bid_end_time": r.tender.bid_end_time, "days": days})
             for lot_no, bids in lots_of(r).items():
                 f = lot_flags(bids, cfg)
                 c["lots_with_bids"] += 1
@@ -195,19 +210,7 @@ def analyse_results(results: list[ParseResult], synonyms: dict[str, str] | None 
                     bk["single_bid"] += f["single_bid"]
                     bk["eliminated_to_one"] += f["eliminated_to_one"]
                     bk["tids"].add(r.tender.tid)
-        base = c["lots_with_valid_bid"]
-        summary["groups"][gname] = {
-            "tenders": c["tenders"], "lots_with_bids": c["lots_with_bids"], "lots_with_valid_bid": base,
-            "lots_no_valid_bid": c["outcome_no_valid_bid"], "lots_only_junk_bids": c["lots_only_junk_bids"],
-            "single_bid": c["single_bid"], "single_bid_pct": round(100 * c["single_bid"] / base, 2) if base else 0.0,
-            "eliminated_to_one": c["eliminated_to_one"],
-            "eliminated_to_one_pct": round(100 * c["eliminated_to_one"] / base, 2) if base else 0.0,
-            "single_bid_no_drop": c["single_bid_no_drop"],
-            "single_bid_no_drop_pct": round(100 * c["single_bid_no_drop"] / base, 2) if base else 0.0,
-            "cheaper_rejected": c["cheaper_rejected"],
-            "cheaper_rejected_pct": round(100 * c["cheaper_rejected"] / base, 2) if base else 0.0,
-            "exactly_one_valid_pct": round(100 * (c["single_bid"] + c["eliminated_to_one"]) / base, 2) if base else 0.0,
-        }
+        summary["groups"][gname] = _group_summary(c)
     buyer_rows = []
     for key, b in buyers.items():
         n = b["lots_with_valid_bid"]
@@ -216,20 +219,41 @@ def analyse_results(results: list[ParseResult], synonyms: dict[str, str] | None 
                            "single_bid_pct": round(100 * b["single_bid"] / n, 1),
                            "eliminated_to_one": b["eliminated_to_one"],
                            "eliminated_to_one_pct": round(100 * b["eliminated_to_one"] / n, 1)})
-    buyer_rows.sort(key=lambda x: (-x["lots_with_valid_bid"], x["buyer"]))
-    summary["min_lots_for_buyer_ranking"] = min_lots
-    ranked = [b for b in buyer_rows if b["lots_with_valid_bid"] >= min_lots and not b["ambiguous_name"]]
-    summary["buyers_ranked"] = len(ranked)
-    summary["top_buyers_single_bid"] = sorted(ranked, key=lambda x: (-x["single_bid_pct"], -x["lots_with_valid_bid"]))[:10]
-    summary["top_buyers_eliminated_to_one"] = sorted(ranked, key=lambda x: (-x["eliminated_to_one_pct"], -x["lots_with_valid_bid"]))[:10]
+    buyer_sections(summary, buyer_rows, min_lots)
     summary["by_tender_status"] = _by_status(results, cfg)
-    summary["buyers_overview"] = _buyers_overview(buyer_rows, min_lots)
     drops.sort()
-    n_lots, n_drop = extra["lots_with_bids"], extra["drop_population"]
     rw_summary, rw_pairs = repeat_winners(results, synonyms, cfg)
     cb_summary, cb_pairs = co_bidding(results, synonyms, cfg)
-    g = summary["groups"]["awarded"]
-    summary["extra_flags"] = {
+    sh_summary, sh_tenders, sh_buyers = short_submission(short_rows, cfg)
+    summary["extra_flags"] = _extra_flags(extra, drops, summary["groups"]["awarded"], rw_summary, cb_summary, sh_summary)
+    summary["_short_tenders"], summary["_short_buyers"] = sh_tenders, sh_buyers
+    summary["_lots"] = sorted(flagged.values(), key=lambda x: (x["tid"], x["lot_no"]))
+    summary["_repeat_pairs"] = rw_pairs
+    summary["_co_pairs"] = cb_pairs
+    summary["_buyers"] = buyer_rows
+    return summary
+
+
+def _group_summary(c: Counter) -> dict:
+    """Group block of the summary from the raw counters (shared with ``apw.flags_sql``)."""
+    base = c["lots_with_valid_bid"]
+
+    def pct(x: int) -> float:
+        return round(100 * x / base, 2) if base else 0.0
+
+    return {"tenders": c["tenders"], "lots_with_bids": c["lots_with_bids"], "lots_with_valid_bid": base,
+            "lots_no_valid_bid": c["outcome_no_valid_bid"], "lots_only_junk_bids": c["lots_only_junk_bids"],
+            "single_bid": c["single_bid"], "single_bid_pct": pct(c["single_bid"]),
+            "eliminated_to_one": c["eliminated_to_one"], "eliminated_to_one_pct": pct(c["eliminated_to_one"]),
+            "single_bid_no_drop": c["single_bid_no_drop"], "single_bid_no_drop_pct": pct(c["single_bid_no_drop"]),
+            "cheaper_rejected": c["cheaper_rejected"], "cheaper_rejected_pct": pct(c["cheaper_rejected"]),
+            "exactly_one_valid_pct": pct(c["single_bid"] + c["eliminated_to_one"])}
+
+
+def _extra_flags(extra: Counter, drops: list[float], g: dict, rw_summary: dict, cb_summary: dict, short_summary_: dict) -> dict:
+    """The ``extra_flags`` block from raw counters (shared with ``apw.flags_sql``). ``drops`` must be sorted."""
+    n_lots, n_drop = extra["lots_with_bids"], extra["drop_population"]
+    return {
         "population": "awarded tenders",
         "junk_bid": {"lots_with_bids": n_lots, "lots_with_junk_bids": extra["junk_lots"],
                      "lots_with_junk_bids_pct": round(100 * extra["junk_lots"] / n_lots, 2) if n_lots else 0.0,
@@ -245,14 +269,21 @@ def analyse_results(results: list[ParseResult], synonyms: dict[str, str] | None 
         "low_price_drop": {"lots_in_population": n_drop, "flagged": extra["low_price_drop"],
                            "flagged_pct": round(100 * extra["low_price_drop"] / n_drop, 2) if n_drop else 0.0,
                            "winner_drop_percentiles_pct": {str(p): percentile(drops, p) for p in (1, 5, 10, 25, 50, 75, 90)}},
+        "short_submission": short_summary_,
         "repeat_winner": rw_summary,
         "co_bidding": cb_summary,
     }
-    summary["_lots"] = sorted(flagged.values(), key=lambda x: (x["tid"], x["lot_no"]))
-    summary["_repeat_pairs"] = rw_pairs
-    summary["_co_pairs"] = cb_pairs
-    summary["_buyers"] = buyer_rows
-    return summary
+
+
+def buyer_sections(summary: dict, buyer_rows: list[dict], min_lots: int) -> None:
+    """Rank buyers and add the buyer blocks to ``summary`` (shared with ``apw.flags_sql``)."""
+    buyer_rows.sort(key=lambda x: (-x["lots_with_valid_bid"], x["buyer"]))
+    summary["min_lots_for_buyer_ranking"] = min_lots
+    ranked = [b for b in buyer_rows if b["lots_with_valid_bid"] >= min_lots and not b["ambiguous_name"]]
+    summary["buyers_ranked"] = len(ranked)
+    summary["top_buyers_single_bid"] = sorted(ranked, key=lambda x: (-x["single_bid_pct"], -x["lots_with_valid_bid"]))[:10]
+    summary["top_buyers_eliminated_to_one"] = sorted(ranked, key=lambda x: (-x["eliminated_to_one_pct"], -x["lots_with_valid_bid"]))[:10]
+    summary["buyers_overview"] = _buyers_overview(buyer_rows, min_lots)
 
 
 def _by_status(results: list[ParseResult], cfg: dict | None = None) -> dict:
@@ -338,10 +369,12 @@ def _extra_markdown(p: dict) -> list[str]:
     """Aggregate numbers of the second batch (no names, no ids)."""
     e, t = p["extra_flags"], p["thresholds"]
     j, cr, sb, lp, rw, cb = e["junk_bid"], e["cheaper_rejected"], e["single_bid_no_drop"], e["low_price_drop"], e["repeat_winner"], e["co_bidding"]
+    ss = e["short_submission"]
+    sp, sbk = ss["days_percentiles"], ss["buyers"]
     pc = lp["winner_drop_percentiles_pct"]
     jv = j["junk_lots_by_real_valid_bids"]
     return ["## More flags (awarded tenders)", "",
-            f"Thresholds used: `{json.dumps({k: t[k] for k in ('junk_bid', 'repeat_winner', 'co_bidding', 'low_price_drop', 'single_bid_no_drop')})}` (config/flags.json).", "",
+            f"Thresholds used: `{json.dumps({k: t[k] for k in ('junk_bid', 'repeat_winner', 'co_bidding', 'low_price_drop', 'single_bid_no_drop', 'short_submission')})}` (config/flags.json).", "",
             f"- **Junk bids** (information, not a risk flag; last price >= {t['junk_bid']['ratio']}x estimate, not counted as participants): "
             f"{j['lots_with_junk_bids']} of {j['lots_with_bids']} lots with bids ({j['lots_with_junk_bids_pct']}%); {j['junk_bids']} such bids, "
             f"{j['junk_bids_not_rejected']} of them not rejected. Lots with junk bids by number of real valid bids: 0: {jv['0']}, 1: {jv['1']}, 2 or more: {jv['2 or more']}.",
@@ -352,6 +385,11 @@ def _extra_markdown(p: dict) -> list[str]:
             f"- **Small price drop** (winner < {t['low_price_drop']['max_drop_pct']}% below estimate, >= {t['low_price_drop']['min_valid_bids']} valid bids): "
             f"{lp['flagged']} of {lp['lots_in_population']} lots ({lp['flagged_pct']}%). Percentiles 1/5/10/25/50/75/90 of the winner's drop over all lots with a comparable winner: "
             f"{pc['1']} / {pc['5']} / {pc['10']} / {pc['25']} / {pc['50']} / {pc['75']} / {pc['90']} %.",
+            f"- **Short bidding window** (< {t['short_submission']['min_days']} days from publication to the bid deadline): {ss['flagged']} of {ss['tenders_with_times']} tenders ({ss['flagged_pct']}%); "
+            f"{ss['below_floor']} tenders below {t['short_submission']['floor_days']} days (data check). Days percentiles 1/5/10/25/50/75/90/99: "
+            f"{sp['1']} / {sp['5']} / {sp['10']} / {sp['25']} / {sp['50']} / {sp['75']} / {sp['90']} / {sp['99']}. "
+            f"Histogram: {', '.join(f'{k}: {v}' for k, v in ss['days_histogram'].items())}. "
+            f"Buyers with at least {sbk['min_tenders']} tenders: {sbk['evaluated']}; {sbk['typically_short']} of them use a short window in {sbk['min_share_pct']}% or more of their tenders.",
             f"- **Repeat winner** (share >= {int(t['repeat_winner']['min_share'] * 100)}% of a buyer's won lots, buyer >= {t['repeat_winner']['min_won_lots']} won lots, >= {t['repeat_winner']['min_tenders']} tenders): "
             f"{rw['buyers_evaluated']} buyers evaluated, {rw['buyers_flagged']} with a flagged supplier, {rw['pairs_flagged']} buyer-supplier pairs; "
             f"they cover {rw['won_lots_in_flagged_pairs_pct']}% of the won lots of evaluated buyers.",
@@ -394,23 +432,19 @@ def to_markdown(s: dict) -> str:
     return "\n".join(L)
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
-    if len(args) not in (2, 3):
-        print("usage: python -m apw.flags <raw dir> <output prefix, e.g. reports/flags> [config json, default config/flags.json]")
-        return 2
-    cfg = load_config(args[2] if len(args) == 3 else "config/flags.json")
-    s = analyse(args[0], "data/buyer_synonyms.csv", cfg)
+def write_outputs(s: dict, prefix: Path) -> None:
+    """Write the public summary and the private (git-ignored) detail files. ``s`` is consumed (private keys are popped)."""
     lots, buyers = s.pop("_lots"), s.pop("_buyers")
     rw_pairs, co_pairs = s.pop("_repeat_pairs"), s.pop("_co_pairs")
-    prefix = Path(args[1])
+    sh_tenders, sh_buyers = s.pop("_short_tenders"), s.pop("_short_buyers")
     prefix.parent.mkdir(parents=True, exist_ok=True)
     name = prefix.name
     prefix.with_name(name + "_summary.json").write_text(json.dumps(public_summary(s), ensure_ascii=False, indent=2), encoding="utf-8")
     prefix.with_name(name + "_summary.md").write_text(to_markdown_public(s), encoding="utf-8")
     prefix.with_name(name + "_detail.json").write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
     prefix.with_name(name + "_detail.md").write_text(to_markdown({**s, "_repeat_pairs": rw_pairs, "_co_pairs": co_pairs}), encoding="utf-8")
-    for suffix, rows in (("_lots.csv", lots), ("_buyers.csv", buyers), ("_repeat_winners.csv", rw_pairs), ("_co_bidding.csv", co_pairs)):
+    for suffix, rows in (("_lots.csv", lots), ("_buyers.csv", buyers), ("_repeat_winners.csv", rw_pairs), ("_co_bidding.csv", co_pairs),
+                         ("_short_submission.csv", sh_tenders), ("_short_submission_buyers.csv", sh_buyers)):
         with prefix.with_name(prefix.name + suffix).open("w", encoding="utf-8", newline="") as f:
             if rows:
                 w = csv.DictWriter(f, fieldnames=list(rows[0]))
@@ -418,7 +452,17 @@ def main(argv: list[str] | None = None) -> int:
                 w.writerows(rows)
     g = s["groups"]["awarded"]
     print(f"awarded: {g['lots_with_valid_bid']} lots with a valid bid; single bid {g['single_bid_pct']}%, "
-          f"all but one eliminated {g['eliminated_to_one_pct']}% -> {prefix}_summary.md (public); names stay in {prefix}_detail.* / _lots.csv / _buyers.csv / _repeat_winners.csv / _co_bidding.csv (git-ignored)")
+          f"all but one eliminated {g['eliminated_to_one_pct']}% -> {prefix}_summary.md (public); names stay in {prefix}_detail.* and the other "
+          f"{prefix}_*.csv files (git-ignored)")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) not in (2, 3):
+        print("usage: python -m apw.flags <raw dir> <output prefix, e.g. reports/flags> [config json, default config/flags.json]")
+        return 2
+    cfg = load_config(args[2] if len(args) == 3 else "config/flags.json")
+    write_outputs(analyse(args[0], "data/buyer_synonyms.csv", cfg), Path(args[1]))
     return 0
 
 

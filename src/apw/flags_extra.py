@@ -93,6 +93,58 @@ def percentile(sorted_vals: list[float], p: float) -> float:
     return round(sorted_vals[i], 2)
 
 
+# --------------------------------------------------------------------------- short submission window
+def submission_days(t) -> float | None:
+    """Days from publish_time to bid_end_time (site-local times), None if either is missing."""
+    if t.publish_time is None or t.bid_end_time is None:
+        return None
+    return (t.bid_end_time - t.publish_time).total_seconds() / 86400
+
+
+def short_submission(rows: list[dict], cfg: dict) -> tuple[dict, list[dict], list[dict]]:
+    """Flag = the window for bids is shorter than ``short_submission.min_days``.
+
+    ``rows``: one dict per awarded tender with both times: tid, code, buyer_key, buyer, ambiguous, publish_time, bid_end_time, days.
+    Returns (public summary, flagged tenders, per-buyer rows). Buyers are evaluated from ``buyer_min_tenders`` tenders on;
+    ``buyer_min_share`` is the share of a buyer's tenders with a short window that counts as "typically short".
+    """
+    c = cfg["short_submission"]
+    lo, floor = float(c["min_days"]), float(c["floor_days"])
+    rows = sorted(rows, key=lambda r: r["tid"])
+    days = sorted(r["days"] for r in rows)
+    n = len(rows)
+    flagged = [r for r in rows if r["days"] < lo]
+    edges = sorted({floor, lo, 8.0, 10.0, 15.0})
+    labels = [f"< {edges[0]:g}"] + [f"{a:g} to < {b:g}" for a, b in zip(edges, edges[1:])] + [f"{edges[-1]:g} and over"]
+    hist = dict.fromkeys(labels, 0)
+    for d in days:
+        i = sum(d >= e for e in edges)
+        hist[labels[i]] += 1
+    per: dict[str, dict] = defaultdict(lambda: {"name": "", "n": 0, "short": 0})
+    for r in rows:
+        if r["ambiguous"]:
+            continue
+        b = per[r["buyer_key"]]
+        b["name"] = r["buyer"]
+        b["n"] += 1
+        b["short"] += r["days"] < lo
+    evaluated = {k: b for k, b in per.items() if b["n"] >= int(c["buyer_min_tenders"])}
+    typical = [b for b in evaluated.values() if b["short"] / b["n"] >= float(c["buyer_min_share"])]
+    buyer_rows = sorted(({"buyer": b["name"], "tenders_with_times": b["n"], "short": b["short"],
+                          "short_pct": round(100 * b["short"] / b["n"], 1)} for b in evaluated.values()),
+                        key=lambda x: (-x["short_pct"], -x["tenders_with_times"], x["buyer"]))
+    summary = {"population": "awarded tenders with both times", "tenders_with_times": n, "flagged": len(flagged),
+               "flagged_pct": round(100 * len(flagged) / n, 2) if n else 0.0,
+               "below_floor": sum(d < floor for d in days),
+               "days_percentiles": {str(p): percentile(days, p) for p in (1, 5, 10, 25, 50, 75, 90, 99)},
+               "days_histogram": hist,
+               "buyers": {"min_tenders": int(c["buyer_min_tenders"]), "min_share_pct": round(100 * float(c["buyer_min_share"])),
+                          "evaluated": len(evaluated), "typically_short": len(typical)}}
+    out = [{"tid": r["tid"], "code": r["code"], "buyer": r["buyer"], "publish_time": str(r["publish_time"]),
+            "bid_end_time": str(r["bid_end_time"]), "days": round(r["days"], 3)} for r in flagged]
+    return summary, out, buyer_rows
+
+
 # --------------------------------------------------------------------------- repeat winner
 def repeat_winners(results: list[ParseResult], synonyms: dict[str, str] | None, cfg: dict) -> tuple[dict, list[dict]]:
     """Per buyer: share of its won lots (outcome ``won``) that went to one supplier.

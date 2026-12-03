@@ -1,5 +1,6 @@
 # bulk crawl output (test samples live in tests/fixtures and ARE committed)
 data/raw/
+data/processed/
 .env
 *.duckdb
 __pycache__/

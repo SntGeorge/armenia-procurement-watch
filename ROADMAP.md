@@ -45,6 +45,9 @@ and update the ticks + "Notes" at the end of the session.
 - [ ] Cardinal indicators on our OCDS (incl. R018 single bid)
 - [x] First batch (`src/apw/flags.py`, lot level, awarded tenders): `single_bid`, `eliminated_to_one`; public aggregate `reports/flags_summary.md/.json`; name-level files are git-ignored until Stage 6
 - [x] More flags (`src/apw/flags_extra.py`, thresholds in `config/flags.json`): `junk_bid` (information; junk bids are not participants), `cheaper_rejected`, `single_bid_no_drop`, `low_price_drop`, `repeat_winner`, `co_bidding`; private `flags_repeat_winners.csv`, `flags_co_bidding.csv`
+- [x] `short_submission` (publish_time -> bid_end_time < 7.5 days, `config/flags.json`); distribution and threshold rationale in `docs/flags.md`
+- [x] Processed tables: `python -m apw.build` -> `data/processed/{tenders,lots,bids}.parquet` (incremental by `fetched_at`, DECIMAL money, IE masked); SQL flags `python -m apw.flags_sql` equal to `apw.flags` (tested)
+- [x] Completeness check in the quality report: ours vs site totals (31,739 tenders, 370,239 lots; `site_totals` in config)
 - [x] Each flag: formula, threshold, caveat in `docs/flags.md`; price basis (estimate with VAT, places without VAT) documented
 - [ ] Failed + relaunched flag
 - [ ] Manual check of top-10 flagged cases per flag (are they real?), false-positive notes; re-check thresholds after the full crawl
@@ -63,8 +66,8 @@ and update the ticks + "Notes" at the end of the session.
 - [ ] Log replies in `docs/outreach.md`
 
 ## Notes (update every session)
-- State (2026-12-03): Stage 5 in progress on a partial snapshot (the merged store holds about a third of the tids). Collector, store merge, statuses, buyers, outcomes
-  and all flags are written; 123 tests green. Crawl details and commands: `docs/operations.md`; flags: `docs/flags.md`; status grouping (to be confirmed): `docs/statuses.md`.
+- State (2026-12-03): Stage 5 in progress on a partial snapshot (the merged store holds saved pages for about three quarters of the tenders). Collector, store merge, statuses, buyers, outcomes
+  and all flags are written (incl. `short_submission`), processed Parquet tables and SQL flags exist; 163 tests green. Completeness on the 2026-12-03 merge: 24,080 of 31,739 tenders (75.9%), 191,358 of 370,239 lots (51.7%) have a saved page. Crawl details and commands: `docs/operations.md`; flags: `docs/flags.md`; status grouping (to be confirmed): `docs/statuses.md`.
 - Next steps: finish the Mac crawls (1-32999 running; start 33000-49200 with `scripts/mac_crawl.sh start 33000 49200`), `scripts/merge_store.sh --no-upload`, then upload, set `_full_done`, decide where `daily` lives.
   Then re-run `python -m apw.flags` on the full data, check the top-10 cases per flag, re-tune thresholds, write false-positive notes.
 - Privacy: only `*_summary` flag files are committed. `python -m apw.parse` masks individual entrepreneurs in its CSV (name replaced, supplier id empty); `reports/sample/bids.csv` was regenerated that way, but the older version with their names and ids is still in git history.

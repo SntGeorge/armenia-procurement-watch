@@ -26,6 +26,10 @@ The site answers in 4-7 s on its own, but GitHub-hosted runners mostly get timeo
 - All workflows set `PYTHONPATH=src` and `PYTHONUNBUFFERED=1` and share the concurrency group `raw-data-store`, so none touches the store while another runs.
 - Open decision: where `daily` should live, because the cloud runner often times out on this site (see the ROADMAP, Stage 3).
 
+## Processed tables and SQL flags
+After a merge: `python -m apw.build <raw dir> data/processed` (incremental, ~30 s for 24k pages; `--full` to rebuild),
+then `python -m apw.flags_sql data/processed reports/flags`. Output is the same as `python -m apw.flags <raw dir> reports/flags`.
+
 ## Local alternatives
 - Full history in the background: `./scripts/run_full_crawl.sh` (log `logs/full_crawl.log`, stop with `--stop`).
 - Daily update on a Mac: `./scripts/install_launchd.sh` (06:40, runs at wake-up), remove with `--remove`; log `logs/daily.log`, report `reports/latest.md`.

@@ -29,8 +29,21 @@ def _pct(n: int, d: int) -> float:
     return round(100 * n / d, 2) if d else 0.0
 
 
-def analyse(raw_dir: str | Path, synonyms_path: str | Path | None = None) -> dict:
+def completeness(tenders: int, lots: int, site_totals: dict | None) -> dict | None:
+    """Ours vs the totals the site itself shows (config/flags.json -> site_totals). None if no totals are configured."""
+    if not site_totals:
+        return None
+    out = {}
+    for key, ours in (("tenders", tenders), ("lots", lots)):
+        theirs = int(site_totals[key])
+        out[key] = {"ours": ours, "theirs": theirs, "difference": ours - theirs,
+                    "ours_pct_of_theirs": round(100 * ours / theirs, 2) if theirs else None}
+    return out
+
+
+def analyse(raw_dir: str | Path, synonyms_path: str | Path | None = None, config: dict | None = None) -> dict:
     raw = Path(raw_dir)
+    config = config if config is not None else load_config(DEFAULT_PATH)
     index = load_index(raw)
     http = Counter(row["status"] for row in index.values())
     results: list[ParseResult] = []
@@ -131,6 +144,7 @@ def analyse(raw_dir: str | Path, synonyms_path: str | Path | None = None) -> dic
         "empty_tender_fields": {k: v for k, v in empty.items() if v},
         "tenders": len(tenders),
         "lots": n_lots_total,
+        "completeness_vs_site": completeness(len(tenders), n_lots_total, config.get("site_totals")),
         "bids": len(bids),
         "individual_entrepreneur_bids": ie_bids,
         "duplicate_codes": {"codes_seen_more_than_once": sum(1 for c in codes.values() if c > 1),
@@ -178,6 +192,13 @@ def to_markdown(s: dict) -> str:
           table([("tids processed", s["fetched_tids"]), ("pages with data (HTTP 200)", s["pages_200"]),
                  ("parsed without crash", s["parsed_without_crash"]), ("parsed with no warnings, %", s["parsed_clean_pct"]),
                  ("pages with warnings", s["pages_with_warnings"]), ("HTTP statuses", s["http_status"])], ("metric", "value")), ""]
+    c = s.get("completeness_vs_site")
+    if c:
+        L += ["## Completeness against the site totals", "",
+              table([(k, v["ours"], v["theirs"], f"{v['difference']:+d}", f"{v['ours_pct_of_theirs']}%") for k, v in c.items()],
+                    ("what", "ours", "site", "difference (ours - site)", "ours as % of site")), "",
+              "Site totals are typed into `config/flags.json` (`site_totals`) from the counters the site shows; update them when the site grows. "
+              "Our numbers count tenders and lots parsed from saved pages (HTTP 200).", ""]
     if s["parse_crashes"]:
         L += ["Parser crashes:", ""] + [f"- tid {c['tid']}: {c['error']}" for c in s["parse_crashes"]] + [""]
     if s["warning_samples"]:
