@@ -17,6 +17,7 @@ Output in ``out_dir`` (git-ignored ``data/raw/``):
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gzip
 import json
 import os
@@ -225,34 +226,114 @@ def _is_timeout(e: BaseException) -> bool:
     return isinstance(e, TimeoutError) or isinstance(reason, TimeoutError) or "timed out" in str(e).lower()
 
 
+class Gate:
+    """Allows at most ``limit`` requests in flight; the limit can change while the crawl runs."""
+
+    def __init__(self, limit: int) -> None:
+        self._cond = threading.Condition()
+        self._active = 0
+        self.limit = max(1, limit)
+
+    def set_limit(self, limit: int) -> None:
+        with self._cond:
+            self.limit = max(1, limit)
+            self._cond.notify_all()
+
+    def __enter__(self) -> "Gate":
+        with self._cond:
+            while self._active >= self.limit:
+                self._cond.wait(0.5)
+            self._active += 1
+        return self
+
+    def __exit__(self, *exc) -> None:
+        with self._cond:
+            self._active -= 1
+            self._cond.notify_all()
+
+
+class Governor:
+    """Slows the whole crawl down when the SITE is slow (not only when it errors).
+
+    Looks at the last ``WINDOW`` request latencies (a timeout counts with the time it took):
+    p90 > SLOW_P90 s  -> ``slow`` mode: 1 request in flight, interval SLOW_INTERVAL s
+    p90 < FAST_P90 s  -> back to ``normal``: all workers, base interval
+    in between        -> keep the current mode (hysteresis). The window restarts after every switch.
+    """
+
+    WINDOW, SLOW_P90, FAST_P90, SLOW_INTERVAL = 50, 10.0, 4.0, 3.0
+
+    def __init__(self, limiter: RateLimiter, throttle: AutoThrottle, gate: Gate, base: float, workers: int,
+                 log: Callable[[str], None] = print) -> None:
+        self.limiter, self.throttle, self.gate, self.base, self.workers, self._log = limiter, throttle, gate, base, workers, log
+        self.mode = "normal"
+        self._lat: list[float] = []
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def p90(xs: list[float]) -> float:
+        xs = sorted(xs)
+        return xs[min(len(xs) - 1, int(0.9 * len(xs)))]
+
+    def record(self, latency: float) -> None:
+        if self.workers < 2 and self.base >= self.SLOW_INTERVAL:
+            return  # already as gentle as slow mode
+        with self._lock:
+            self._lat.append(latency)
+            if len(self._lat) < self.WINDOW:
+                return
+            self._lat = self._lat[-self.WINDOW:]
+            p = self.p90(self._lat)
+            if self.mode == "normal" and p > self.SLOW_P90:
+                self.mode = "slow"
+                self.gate.set_limit(1)
+                self.throttle.base = max(self.base, self.SLOW_INTERVAL)
+                self.limiter.interval = max(self.limiter.interval, self.SLOW_INTERVAL)
+                self._lat = []
+                self._log(f"  governor: p90 {p:.1f}s over last {self.WINDOW} requests -> SLOW mode (1 request in flight, interval {self.limiter.interval:.1f}s)")
+            elif self.mode == "slow" and p < self.FAST_P90:
+                self.mode = "normal"
+                self.gate.set_limit(self.workers)
+                self.throttle.base = self.base
+                self.limiter.interval = self.base
+                self._lat = []
+                self._log(f"  governor: p90 {p:.1f}s -> back to NORMAL ({self.workers} in flight, interval {self.base:.1f}s)")
+
+
 def _fetch_with_retries(url: str, limiter: RateLimiter, throttle: AutoThrottle, sleep: Callable[[float], None],
-                        backoff: float, log, stop: threading.Event, stats: Stats | None = None) -> tuple[int, str, bytes]:
+                        backoff: float, log, stop: threading.Event, stats: Stats | None = None,
+                        gate: Gate | None = None, governor: Governor | None = None) -> tuple[int, str, bytes]:
     last_err = "unknown"
     for attempt in range(MAX_RETRIES + 1):
         if stop.is_set():
             raise OSError("stopped")
-        t_wait = time.monotonic()
-        limiter.acquire()
-        t0 = time.monotonic()
-        waited = t0 - t_wait
-        try:
-            status, final, body = fetch(url)
-        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
-            latency = time.monotonic() - t0
-            if stats:
-                stats.request(latency, waited, timed_out=_is_timeout(e))
-            throttle.record(False, latency)
-            last_err = f"network error: {e}"
-        else:
-            latency = time.monotonic() - t0
-            if stats:
-                stats.request(latency, waited)
-            if status in FATAL_STATUSES:
-                raise StopCollecting(f"HTTP {status} for {url}: the site asks us to stop", fatal=True)
-            throttle.record(status < 500, latency)
-            if status < 500:
-                return status, final, body  # 200, 404, other 4xx: final answers
-            last_err = f"HTTP {status}"
+        with gate if gate is not None else contextlib.nullcontext():
+            t_wait = time.monotonic()
+            limiter.acquire()
+            t0 = time.monotonic()
+            waited = t0 - t_wait
+            try:
+                status, final, body = fetch(url)
+            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+                latency = time.monotonic() - t0
+                if stats:
+                    stats.request(latency, waited, timed_out=_is_timeout(e))
+                if governor:
+                    governor.record(latency)
+                throttle.record(False, latency)
+                last_err = f"network error: {e}"
+            else:
+                latency = time.monotonic() - t0
+                if stats:
+                    stats.request(latency, waited)
+                if governor:
+                    governor.record(latency)
+                if status in FATAL_STATUSES:
+                    raise StopCollecting(f"HTTP {status} for {url}: the site asks us to stop", fatal=True)
+                throttle.record(status < 500, latency)
+                if status < 500:
+                    return status, final, body  # 200, 404, other 4xx: final answers
+                last_err = f"HTTP {status}"
         if attempt < MAX_RETRIES:
             wait = backoff * (2**attempt)
             log(f"  retry {attempt + 1}/{MAX_RETRIES} in {wait:.0f}s ({last_err})")
@@ -293,6 +374,9 @@ def collect_tids(
     limiter = RateLimiter(delay, sleep=sleep)
     throttle = AutoThrottle(limiter, base=delay, log=log)
     stats = Stats()
+    n_workers = max(1, workers)
+    gate = Gate(n_workers)
+    governor = Governor(limiter, throttle, gate, base=delay, workers=n_workers, log=log)
     stop = threading.Event()
     lock = threading.Lock()  # guards counters, the index file and the failure streak
     state = {"consecutive_failures": 0, "error": None}
@@ -300,7 +384,7 @@ def collect_tids(
 
     def process(tid: int) -> None:
         try:
-            status, final, body = _fetch_with_retries(url_template.format(tid=tid), limiter, throttle, sleep, backoff, log, stop, stats)
+            status, final, body = _fetch_with_retries(url_template.format(tid=tid), limiter, throttle, sleep, backoff, log, stop, stats, gate, governor)
         except StopCollecting as e:
             with lock:
                 state["error"] = state["error"] or e
@@ -348,7 +432,7 @@ def collect_tids(
                 return
             process(tid)
 
-    threads = [threading.Thread(target=worker, daemon=True) for _ in range(max(1, workers))]
+    threads = [threading.Thread(target=worker, daemon=True) for _ in range(n_workers)]
     try:
         for t in threads:
             t.start()

@@ -8,3 +8,7 @@ __pycache__/
 *.egg-info/
 logs/
 .DS_Store
+
+# per-flag files with buyer names / supplier ids: not published before Stage 6
+reports/flags_*.csv
+reports/flags_detail.*

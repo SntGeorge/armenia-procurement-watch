@@ -1,0 +1,112 @@
+{
+  "flag_definitions": {
+    "single_bid": {
+      "title": "Single bid",
+      "formula": "exactly 1 bid submitted in the lot AND it was not rejected (lot outcome `won`)",
+      "threshold": "n_submitted == 1 and n_valid == 1",
+      "caveat": "Niche goods, tiny lots, regional buyers or a short deadline give single bids without any wrongdoing. The lot-level share is the signal; one lot proves nothing."
+    },
+    "eliminated_to_one": {
+      "title": "All but one eliminated",
+      "formula": "2 or more bids submitted, exactly 1 not rejected (rejected = removed from the evaluation after the auction)",
+      "threshold": "n_submitted >= 2 and n_valid == 1",
+      "caveat": "Rejection is normal when bidders miss documents or bid above the estimate. The site does not show the reason (it is in the protocol PDF, out of scope for now). Look at WHICH bids were rejected before reading anything into it."
+    }
+  },
+  "groups": {
+    "awarded": {
+      "tenders": 632,
+      "lots_with_bids": 9945,
+      "lots_with_valid_bid": 8485,
+      "lots_no_valid_bid": 1460,
+      "single_bid": 2714,
+      "single_bid_pct": 31.99,
+      "eliminated_to_one": 1753,
+      "eliminated_to_one_pct": 20.66,
+      "exactly_one_valid_pct": 52.65
+    },
+    "evaluation": {
+      "tenders": 76,
+      "lots_with_bids": 2679,
+      "lots_with_valid_bid": 2348,
+      "lots_no_valid_bid": 331,
+      "single_bid": 810,
+      "single_bid_pct": 34.5,
+      "eliminated_to_one": 399,
+      "eliminated_to_one_pct": 16.99,
+      "exactly_one_valid_pct": 51.49
+    }
+  },
+  "by_tender_status": {
+    "Award": {
+      "group": "awarded",
+      "lots_with_valid_bid": 6645,
+      "single_bid": 1812,
+      "single_bid_pct": 27.3,
+      "eliminated_to_one": 1470,
+      "eliminated_to_one_pct": 22.1
+    },
+    "Finished": {
+      "group": "awarded",
+      "lots_with_valid_bid": 1840,
+      "single_bid": 902,
+      "single_bid_pct": 49.0,
+      "eliminated_to_one": 283,
+      "eliminated_to_one_pct": 15.4
+    },
+    "Accept rating": {
+      "group": "evaluation",
+      "lots_with_valid_bid": 1535,
+      "single_bid": 648,
+      "single_bid_pct": 42.2,
+      "eliminated_to_one": 223,
+      "eliminated_to_one_pct": 14.5
+    },
+    "Before accept correction": {
+      "group": "evaluation",
+      "lots_with_valid_bid": 538,
+      "single_bid": 110,
+      "single_bid_pct": 20.4,
+      "eliminated_to_one": 107,
+      "eliminated_to_one_pct": 19.9
+    },
+    "Accept correction rating": {
+      "group": "evaluation",
+      "lots_with_valid_bid": 275,
+      "single_bid": 52,
+      "single_bid_pct": 18.9,
+      "eliminated_to_one": 69,
+      "eliminated_to_one_pct": 25.1
+    },
+    "Failed": {
+      "group": "failed",
+      "lots_with_valid_bid": 45,
+      "single_bid": 0,
+      "single_bid_pct": 0.0,
+      "eliminated_to_one": 23,
+      "eliminated_to_one_pct": 51.1
+    }
+  },
+  "buyers_overview": {
+    "buyers_with_lots_in_awarded_tenders": 149,
+    "buyers_with_a_single_bid_lot": 98,
+    "buyers_with_an_all_but_one_eliminated_lot": 97,
+    "ranked_buyers_min_lots": 20,
+    "ranked_buyers": 64,
+    "ranked_buyers_by_single_bid_share": {
+      "under 10%": 17,
+      "10-25%": 14,
+      "25-50%": 24,
+      "50-75%": 8,
+      "75% and over": 1
+    },
+    "ranked_buyers_by_all_but_one_eliminated_share": {
+      "under 10%": 13,
+      "10-25%": 30,
+      "25-50%": 19,
+      "50-75%": 1,
+      "75% and over": 1
+    },
+    "buyer_names_cut_by_the_site_left_out": 2
+  }
+}

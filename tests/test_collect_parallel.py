@@ -302,3 +302,62 @@ def test_timeouts_are_counted_and_request_timeout_is_40s():
     st.request(40.0, 0.1, timed_out=True)
     st.request(2.0, 0.1)
     assert "timeouts 1 (50.0%)" in st.report_and_reset(1.5, 2)
+
+
+# ---------------------------------------------------------------- governor: slow site -> 1 worker, 3 s
+
+
+def _governor(workers=2, base=1.5):
+    lim = C.RateLimiter(base)
+    th = C.AutoThrottle(lim, base=base, log=lambda *_: None)
+    gate = C.Gate(workers)
+    return C.Governor(lim, th, gate, base=base, workers=workers, log=lambda *_: None), lim, th, gate
+
+
+def test_governor_goes_slow_on_p90_over_10s_and_back_under_4s():
+    g, lim, th, gate = _governor()
+    for _ in range(49):
+        g.record(12.0)
+    assert g.mode == "normal" and gate.limit == 2  # needs the full window of 50
+    g.record(12.0)
+    assert g.mode == "slow" and gate.limit == 1 and lim.interval == 3.0 and th.base == 3.0
+    for _ in range(49):
+        g.record(6.0)
+    g.record(6.0)
+    assert g.mode == "slow"  # p90 6 s is between the thresholds: keep
+    for _ in range(50):
+        g.record(2.0)
+    assert g.mode == "normal" and gate.limit == 2 and lim.interval == 1.5 and th.base == 1.5
+
+
+def test_governor_p90_ignores_a_few_outliers():
+    g, lim, th, gate = _governor()
+    for i in range(50):
+        g.record(40.0 if i % 20 == 0 else 3.0)  # 3 of 50 slow = well under the 90th percentile
+    assert g.mode == "normal" and gate.limit == 2
+
+
+def test_gate_limits_requests_in_flight_and_limit_can_change():
+    import threading as th_
+    gate = C.Gate(2)
+    seen, cur, lock = [], [0], th_.Lock()
+
+    def job():
+        with gate:
+            with lock:
+                cur[0] += 1
+                seen.append(cur[0])
+            time.sleep(0.05)
+            with lock:
+                cur[0] -= 1
+
+    ts = [th_.Thread(target=job) for _ in range(8)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert max(seen) <= 2
+    gate.set_limit(1)
+    seen.clear()
+    ts = [th_.Thread(target=job) for _ in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert max(seen) == 1

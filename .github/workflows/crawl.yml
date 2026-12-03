@@ -2,13 +2,17 @@ name: crawl
 
 # Crawl of tids 33000-49200 of eauction.armeps.am (the older range 1-32999 is crawled on the Mac) in chunks. Each run stops cleanly before the 6 h job limit,
 # saves progress to the release asset raw-data/raw.tar and starts the next chunk by itself.
-# A run with budget_minutes < 60 is a test run: it never starts a follow-up run.
+# Manual start only (workflow_dispatch, no cron). A run with budget_minutes < 60 or chain=false never starts a follow-up run.
 on:
   workflow_dispatch:
     inputs:
       budget_minutes:
         description: "Minutes of crawling in this run (max ~330; below 60 = test run, no continuation)"
         default: "330"
+      chain:
+        description: "Start the next chunk automatically when the budget runs out (false = this run only)"
+        type: boolean
+        default: true
       fresh_start:
         description: "Allow starting from an empty store (only for the very first run)"
         type: boolean
@@ -33,6 +37,7 @@ jobs:
       BUDGET: ${{ github.event.inputs.budget_minutes || '330' }}
       CHUNK_MINUTES: "330"
       FRESH_START: ${{ github.event.inputs.fresh_start || 'false' }}
+      CHAIN: ${{ github.event.inputs.chain || 'true' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -75,11 +80,11 @@ jobs:
       - name: Continue in a new run if more is left
         if: steps.crawl.outcome == 'success' && steps.state.outcome == 'success'
         run: |
-          if [ "$(cat more.txt)" = "yes" ] && [ "${BUDGET%.*}" -ge 60 ]; then
+          if [ "$(cat more.txt)" = "yes" ] && [ "${BUDGET%.*}" -ge 60 ] && [ "$CHAIN" = "true" ]; then
             gh workflow run crawl.yml -f budget_minutes="$CHUNK_MINUTES"
             echo "next chunk dispatched ($CHUNK_MINUTES min)"
           else
-            echo "no follow-up run (finished, or test run with budget $BUDGET)"
+            echo "no follow-up run (finished, chain=false, or test run with budget $BUDGET)"
           fi
       - name: Fail if the crawl stopped on errors
         if: steps.crawl.outcome == 'failure'

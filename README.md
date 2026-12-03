@@ -52,6 +52,11 @@ Data model: `docs/data-model.md`. Status grouping (a hypothesis to review): `doc
 - Mac: `scripts/mac_crawl.sh start|status|stop` does tids 1-32999 as a launchd agent, entirely in `~/apw-data` (outside iCloud): pages in `~/apw-data/raw`, log in `~/apw-data/crawl.log`, no upload. It resumes after errors and restarts; it stops for good only after a 401/403/429-type answer.
 - Throttle (both): base pause 1.5 s between request starts, back to base after 20 good responses in a row, slower only after errors/5xx; request timeout 40 s; a `progress:` line every 50 pages (timeouts share, server latency vs our wait).
 
+## Red flags (first batch)
+
+`python -m apw.flags data/raw reports/flags` writes `reports/flags_summary.md` (aggregates only: share of lots with a single bid / with all but one bid rejected, by tender group and status, and counts of affected buyers).
+Files with buyer names stay local (git-ignored). Definitions, thresholds and caveats: `docs/flags.md`. A flag is a risk indicator, not proof.
+
 <!-- pilot-findings:start -->
 1. **Coverage.** Pilot crawl of 1000 consecutive tids: 936 had a tender page, 64 returned 404 (the tid sequence has gaps). 100.0% of pages parsed with no warnings; 936 tenders, 12787 lots, 34666 bids.
 2. **Competition.** In tenders with status group awarded (hypothesis, `docs/statuses.md`), 52.65% of the 8485 lots that have at least one valid (not rejected) bid have exactly one valid bid; 1460 more lots had no valid bid at all. Tenders still in evaluation are reported separately. This is a risk indicator, not proof: a lot can be single-bid for ordinary reasons.
