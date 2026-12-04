@@ -419,7 +419,7 @@ def _write_csv(path: Path, models: list[BaseModel], model_cls: type[BaseModel]) 
 
 def main(argv: list[str] | None = None) -> int:
     """``python -m apw.parse <fixtures_dir> <out_dir>`` -> tenders/lots/bids CSV for a human check.
-    Individual entrepreneurs are masked in bids.csv (name replaced, supplier id empty)."""
+    bids.csv is masked like published output (``apw.privacy``): individual entrepreneurs and names without a legal form."""
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 2:
         print("usage: python -m apw.parse <dir with *.html.gz> <out dir>")
@@ -437,7 +437,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[warn] {f.name}: {w}")
     _write_csv(out / "tenders.csv", tenders, Tender)
     _write_csv(out / "lots.csv", lots, Lot)
-    _write_csv(out / "bids.csv", mask_individual_entrepreneurs(bids), Bid)  # names and ids of private persons never leave the parser
+    from apw.privacy import mask_bids  # local import: privacy imports this module
+    _write_csv(out / "bids.csv", mask_bids(bids), Bid)  # names and ids of private persons never leave the parser
     print(f"{len(tenders)} tenders, {len(lots)} lots, {len(bids)} bids, {n_warn} warnings -> {out}")
     return 0
 

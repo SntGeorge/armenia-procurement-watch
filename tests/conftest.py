@@ -10,6 +10,12 @@ import pytest
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+@pytest.fixture(autouse=True)
+def ids_key(monkeypatch):
+    """A test key for the hashed masked-ids file (apw.privacy); the real one is the secret APW_IDS_KEY."""
+    monkeypatch.setenv("APW_IDS_KEY", "test-key-not-a-secret")
+
+
 @pytest.fixture(scope="session")
 def fixture_processed(tmp_path_factory):
     """(processed dir, raw dir) built from tests/fixtures/*.html.gz and tests/fixtures/pilot/*.html.gz."""
@@ -27,5 +33,7 @@ def fixture_processed(tmp_path_factory):
                      "fetched_at": "2026-12-03T10:00:00+00:00"})
     (raw / "_index.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
     out = tmp / "processed"
+    import os
+    os.environ.setdefault("APW_IDS_KEY", "test-key-not-a-secret")   # session fixture: the autouse monkeypatch is not active yet
     build(raw, out)
     return out, raw

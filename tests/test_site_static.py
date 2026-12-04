@@ -42,9 +42,9 @@ def test_fallback_text_is_there_before_javascript_runs():
 def test_release_link_only_when_published(tmp_path):
     site = copy_site(tmp_path)
     for published in (False, True):
-        (site / "data" / "release.json").write_text(json.dumps({"tag": "data-v1", "published": published}), encoding="utf-8")
+        (site / "data" / "release.json").write_text(json.dumps({"tag": "data-v2", "published": published}), encoding="utf-8")
         page = site_static.render(site)
-        assert ("releases/tag/data-v1" in page) is published
+        assert ("releases/tag/data-v2" in page) is published
         assert ("coming soon" in page) is (not published)
 
 

@@ -244,8 +244,11 @@ def test_cli_masks_individual_entrepreneurs_in_published_csv(tmp_path):
     rows = list(csv.DictReader((tmp_path / "out" / "bids.csv").open(encoding="utf-8")))
     ie = [r for r in rows if r["is_individual_entrepreneur"] == "True"]
     assert ie and all(r["supplier_name"] == MASKED_NAME and r["supplier_id"] == "" for r in ie)
-    companies = [r for r in rows if r["is_individual_entrepreneur"] == "False"]
-    assert companies and all(r["supplier_id"] and r["supplier_name"] != MASKED_NAME for r in companies)
+    from apw.privacy import MASKED_UNNAMED, has_legal_form
+    others = [r for r in rows if r["is_individual_entrepreneur"] == "False"]
+    companies = [r for r in others if r["supplier_name"] != MASKED_UNNAMED]
+    assert companies and all(r["supplier_id"] and has_legal_form(r["supplier_name"]) for r in companies)
+    assert all(r["supplier_id"] == "" for r in others if r["supplier_name"] == MASKED_UNNAMED)   # strict rule: no form -> no name, no id
     assert "ԱՁ" not in (tmp_path / "out" / "bids.csv").read_text(encoding="utf-8")
 
 

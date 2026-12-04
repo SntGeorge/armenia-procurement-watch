@@ -162,7 +162,7 @@ def build(processed_dir: str | Path, out_dir: str | Path = "site/data", synonyms
     for name, data in files.items():
         (out / name).write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     if not (out / RELEASE_FILE).exists():   # apw.release_status fills this in; until then the page says "coming soon"
-        (out / RELEASE_FILE).write_text(json.dumps({"tag": "data-v1", "published": False, "checked_on": None, "answered": False}, indent=1) + "\n", encoding="utf-8")
+        (out / RELEASE_FILE).write_text(json.dumps({"tag": "data-v2", "published": False, "checked_on": None, "answered": False}, indent=1) + "\n", encoding="utf-8")
     return files
 
 

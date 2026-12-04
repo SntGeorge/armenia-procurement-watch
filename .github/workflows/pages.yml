@@ -45,7 +45,7 @@ jobs:
             echo "::notice::No complete raw store - the page keeps the committed site/data."
             echo "ok=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Is the data-v1 release published? (the page shows "coming soon" until it is)
+      - name: Is the data-v2 release published? (the page shows "coming soon" until it is)
         run: python -m apw.release_status
       - name: Build tables and site data
         if: steps.restore.outputs.ok == 'true'

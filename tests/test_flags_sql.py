@@ -1,4 +1,6 @@
-"""The SQL flags (``apw.flags_sql``, DuckDB over the Parquet tables) must give exactly what the Python flags give."""
+"""The SQL flags (``apw.flags_sql``, DuckDB over the Parquet tables) must give exactly what the Python flags give.
+
+Built without the strict "no legal form" mask: that mask drops supplier ids of published rows, the Python flags read raw pages."""
 from __future__ import annotations
 
 import json
@@ -64,7 +66,7 @@ def data(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("sqlflags")
     raw, results = make_raw(tmp)
     out = tmp / "processed"
-    build(raw, out)
+    build(raw, out, strict=False)
     return out, sorted(results, key=lambda r: r.tender.tid)
 
 

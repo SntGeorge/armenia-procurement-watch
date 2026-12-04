@@ -1,8 +1,10 @@
-"""Files of the data release (tag ``data-v1``): tenders, lots, bids as CSV.gz and Parquet, a README with the fields and the licence, checksums.
+"""Files of the data release (tag ``data-v2``): tenders, lots, bids as CSV.gz and Parquet, a README with the fields and the licence, checksums.
 
-    python -m apw.release <processed dir> <out dir> [tag]        # tag defaults to data-v1
+    python -m apw.release <processed dir> <out dir> [tag]        # tag defaults to data-v2
 
-The tables are the output of ``python -m apw.build`` and have no flag columns. Individual entrepreneurs are masked (name replaced, supplier id empty).
+The tables are the output of ``python -m apw.build`` and have no flag columns. Before anything is written, ``apw.privacy.check_bids``
+checks every participant name again with the current rules (entrepreneur marker, strict "no legal form" rule) and every supplier id
+against the hashed ids file (``config/masked_extra_ids.json``, key ``APW_IDS_KEY``); one problem = no release.
 Nothing is uploaded: the printed ``gh release create`` command is for the author to run.
 """
 from __future__ import annotations
@@ -14,6 +16,7 @@ from pathlib import Path
 
 import duckdb
 
+from apw import privacy
 from apw.build import COLUMNS
 from apw.parse import MASKED_NAME
 
@@ -54,8 +57,9 @@ FIELDS: dict[str, dict[str, str]] = {
         "tid": "Tender id (key with lot_no and row_no).",
         "lot_no": "Lot number (key).",
         "place": "Place after the reverse auction. Ranking is by value WITHOUT VAT; rejected bids can repeat a place.",
-        "supplier_id": "Portal id of the participant: use it as the supplier key. Empty for individual entrepreneurs.",
-        "supplier_name": f"Participant name as published; '{MASKED_NAME}' for individual entrepreneurs.",
+        "supplier_id": "Portal id of the participant: use it as the supplier key. Empty for masked participants.",
+        "supplier_name": f"Participant name as published; '{MASKED_NAME}' for individual entrepreneurs and private persons, "
+                         f"'{privacy.MASKED_UNNAMED}' for a name that shows no legal form (it may be a private person).",
         "is_test_participant": "True if the name marks a test participant (Տեստ / Test / Тест). Such bids are not counted as participants in any flag.",
         "is_individual_entrepreneur": "True if the name carries an individual-entrepreneur marker (such rows are masked). Names without any marker cannot be recognised.",
         "estimated_price": "Buyer's estimate for the lot, incl. VAT as published.",
@@ -98,7 +102,9 @@ def readme(tag: str, counts: dict, built: str, publish_range: tuple[str, str], f
           "Keys: `tenders.tid`; `lots (tid, lot_no)`; `bids (tid, lot_no, row_no)`.", "",
           "## What is not here", "",
           "- **No flags or scores.** These are the facts as published. Risk indicators are computed separately (see the repository) and are indicators, not proof.",
-          "- **Individual entrepreneurs are masked** (name replaced, supplier id empty). A person's name written with no marker cannot be recognised by rule; tell us if you find one.",
+          "- **Individual entrepreneurs and private persons are masked** (name replaced, supplier id empty). For now every participant "
+          f"whose name shows no legal form (LLC, CJSC, ՍՊԸ, ООО, foundation, ...) is masked too (`{privacy.MASKED_UNNAMED}`): some of them are "
+          "companies, but a private person must never be named. Tell us if you find a person's name.",
           "- Linked documents (protocols, invitations, applications) are not included.", "",
           "## Things to know before you use it", "",
           "- Compare an estimate with `last_price` (incl. VAT); places follow `last_value` (without VAT).",
@@ -117,7 +123,8 @@ def _columns(t: str) -> list[tuple[str, str]]:
     return list(schema()[t])
 
 
-def build(processed_dir: str | Path, out_dir: str | Path, tag: str = "data-v1") -> dict:
+def build(processed_dir: str | Path, out_dir: str | Path, tag: str = "data-v2", *,
+          ids_file: str | Path | None = privacy.DEFAULT_IDS_FILE, require_ids: bool = True) -> dict:
     src, out = Path(processed_dir), Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect()
@@ -130,10 +137,10 @@ def build(processed_dir: str | Path, out_dir: str | Path, tag: str = "data-v1") 
             missing = [c for c in have if c not in FIELDS[t]]
             if missing:
                 raise ValueError(f"{t}: no description for {missing}")
-        leak = con.execute(f"""SELECT count(*) FROM read_parquet('{src / 'bids.parquet'}')
-                               WHERE is_individual_entrepreneur AND (supplier_id IS NOT NULL OR supplier_name <> '{MASKED_NAME}')""").fetchone()[0]
-        if leak:
-            raise ValueError(f"{leak} individual-entrepreneur bids are not masked")
+        bids = str(src / "bids.parquet").replace("'", "''")
+        problems = privacy.check_bids(con, f"read_parquet('{bids}')", ids_file, require_ids=require_ids)
+        if problems:
+            raise ValueError("not published: " + "; ".join(problems))
         for t in TABLES:
             q = f"SELECT * FROM read_parquet('{src / (t + '.parquet')}')"
             con.execute(f"COPY ({q}) TO '{out / (t + '.csv.gz')}' (FORMAT CSV, HEADER true, COMPRESSION gzip)")
@@ -152,9 +159,9 @@ def build(processed_dir: str | Path, out_dir: str | Path, tag: str = "data-v1") 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if not 2 <= len(args) <= 3:
-        print("usage: python -m apw.release <processed dir> <out dir> [tag, default data-v1]")
+        print("usage: python -m apw.release <processed dir> <out dir> [tag, default data-v2]")
         return 2
-    tag = args[2] if len(args) == 3 else "data-v1"
+    tag = args[2] if len(args) == 3 else "data-v2"
     r = build(args[0], args[1], tag)
     print(f"{r['counts']} -> {args[1]}/ ({', '.join(r['files'])})")
     print(f"to publish (run it yourself): gh release create {tag} {args[1]}/* --title \"Open data {tag}\" --notes-file {args[1]}/README.md")

@@ -5,7 +5,11 @@
 writes ``tenders.parquet``, ``lots.parquet``, ``bids.parquet`` and ``_build_report.json``. Schema = ``docs/data-model.md``
 (the parser's fields, same names), plus ``tenders.fetched_at`` (UTC, from the raw index) and ``bids.row_no`` (order on the page).
 Money is DECIMAL(38,8) (exact: the parser reads Decimals, the largest published value has 24 digits, at most 8 decimals; the fresh data has 6),
-VAT percent DECIMAL(9,4). Individual entrepreneurs are masked exactly as in the ``apw.parse`` output (name replaced, supplier id empty).
+VAT percent DECIMAL(9,4). Masking (``apw.privacy``), applied to EVERY row on every build, so rows kept from an earlier build follow
+the current rules too: individual entrepreneurs (marker in the name, or in the hy/ru name via the ids file) and private persons
+(ids file) -> name replaced, supplier id empty; strict rule: a name without any legal form -> ``privacy.MASKED_UNNAMED``, no id.
+The CLI refuses to build without the ids file (``config/masked_extra_ids.json``, hashed ids, key ``APW_IDS_KEY``) unless
+``--allow-no-ids`` is given (local experiments only: the output must not be published).
 
 Incremental: a tid is parsed again only if it is new or its ``fetched_at`` in the raw index differs from the one stored in
 ``tenders.parquet``. A tid whose page later stops answering 200 keeps its stored rows (reported, never deleted silently).
@@ -24,6 +28,7 @@ from pathlib import Path
 
 import duckdb
 
+from apw import privacy
 from apw.collect import load_index
 from apw.parse import MASKED_NAME, Bid, Lot, Tender, mask_individual_entrepreneurs, parse_file
 
@@ -93,29 +98,46 @@ def _create(con: duckdb.DuckDBPyConnection) -> None:
         con.execute(f"CREATE TABLE {t} (" + ", ".join(f"{c} {ty}" for c, ty in cols) + ")")
 
 
-IDS_FILE = "masked_extra_ids.json"   # in the output folder; supplier ids only (no names), git-ignored with data/processed
+IDS_FILE = "masked_extra_ids.json"   # default when build() is called without ids_file: in the output folder (the CLI uses config/)
 
 
-def _extra_masking(out: Path, hy_raw, ru_raw, ids_file) -> tuple[set[int], set[int], list[dict], dict]:
-    """-> (ie ids, person ids, review rows, info). Computed from the hy/ru stores when given (and saved to the ids file),
-    else read from the ids file of an earlier build, so that an incremental build never loses a mask."""
+def _extra_masking(con, out: Path, hy_raw, ru_raw, ids_file, require_ids: bool) -> tuple[set[int], set[int], list[dict], dict]:
+    """-> (ie ids, person ids, review rows, info). Computed from the hy/ru stores when given (and saved, hashed, to the ids file),
+    else read from the ids file of an earlier run, so that a build without the language stores never loses a mask."""
     from apw.lang_names import scan_masking
 
     path = Path(ids_file) if ids_file else out / IDS_FILE
     if hy_raw:
         m = scan_masking(hy_raw, ru_raw)
-        path.write_text(json.dumps({"ie_ids": sorted(m.ie_ids), "person_ids": sorted(m.person_ids),
-                                    "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}), encoding="utf-8")
-        return m.ie_ids, m.person_ids, m.review, {"lang_pages_read": m.pages, "suppliers_without_hy_name": m.suppliers_without_hy_name}
+        privacy.save_ids(path, privacy.ids_key(), m.ie_ids, m.person_ids)
+        return m.ie_ids, m.person_ids, m.review, {"lang_pages_read": m.pages, "suppliers_without_hy_name": m.suppliers_without_hy_name,
+                                                   "ids_file": str(path)}
     if path.exists():
-        d = json.loads(path.read_text(encoding="utf-8"))
-        return set(d["ie_ids"]), set(d["person_ids"]), [], {"ids_from_file": str(path)}
+        sids = [s for (s,) in con.execute("SELECT DISTINCT supplier_id FROM bids WHERE supplier_id IS NOT NULL").fetchall()]
+        ie, person = privacy.resolve_ids(privacy.load_ids(path), privacy.ids_key(), sids)
+        return ie, person, [], {"ids_from_file": str(path)}
+    if require_ids:
+        raise SystemExit(f"masked-ids file {path} is missing: refusing to build data for publication without it "
+                         "(make it with --hy-raw, or pass --allow-no-ids for a local experiment)")
     return set(), set(), [], {}
 
 
-def _mask_in_db(con, ie_ids: set[int], person_ids: set[int], review: list[dict], review_csv) -> dict:
-    """Mask the bids of these suppliers in the loaded table (rebuilt tids and tids kept from an earlier build alike)."""
-    stats = {"masked_bids_translation_marker": 0, "masked_bids_person_rule": 0}
+def _mask_names(con, names: list[str], new_name: str, ie: bool) -> int:
+    if not names:
+        return 0
+    con.execute("CREATE OR REPLACE TEMP TABLE xnames (n VARCHAR)")
+    con.executemany("INSERT INTO xnames VALUES (?)", [(n,) for n in names])
+    n = con.execute("SELECT count(*) FROM bids WHERE supplier_name IN (SELECT n FROM xnames)").fetchone()[0]
+    con.execute("UPDATE bids SET supplier_name = ?, supplier_id = NULL" + (", is_individual_entrepreneur = TRUE" if ie else "")
+                + " WHERE supplier_name IN (SELECT n FROM xnames)", [new_name])
+    return n
+
+
+def _mask_in_db(con, ie_ids: set[int], person_ids: set[int], review: list[dict], review_csv, strict: bool = privacy.STRICT_NO_LEGAL_FORM) -> dict:
+    """Mask the loaded table (rebuilt tids and tids kept from an earlier build alike): marker in the name, ids, strict rule."""
+    stats = {"masked_bids_name_marker": 0, "masked_bids_translation_marker": 0, "masked_bids_person_rule": 0, "masked_bids_no_legal_form": 0}
+    names = [n for (n,) in con.execute("SELECT DISTINCT supplier_name FROM bids WHERE supplier_name IS NOT NULL").fetchall()]
+    stats["masked_bids_name_marker"] = _mask_names(con, [n for n in names if privacy.mask_reason(n, strict) == "entrepreneur"], MASKED_NAME, True)
     for name, ids in (("translation_marker", ie_ids), ("person_rule", person_ids)):
         if not ids:
             continue
@@ -130,13 +152,19 @@ def _mask_in_db(con, ie_ids: set[int], person_ids: set[int], review: list[dict],
                 for r in review:
                     wr.writerow({**r, "en_name": en.get(r["supplier_id"], "")})
         n = con.execute("SELECT count(*) FROM bids WHERE supplier_id IN (SELECT id FROM xids)").fetchone()[0]
-        con.execute(f"UPDATE bids SET supplier_name = '{MASKED_NAME}', supplier_id = NULL, is_individual_entrepreneur = TRUE WHERE supplier_id IN (SELECT id FROM xids)")
+        con.execute("UPDATE bids SET supplier_name = ?, supplier_id = NULL, is_individual_entrepreneur = TRUE WHERE supplier_id IN (SELECT id FROM xids)",
+                    [MASKED_NAME])
         stats[f"masked_bids_{name}"] = n
+    if strict:
+        names = [n for (n,) in con.execute("SELECT DISTINCT supplier_name FROM bids WHERE supplier_name IS NOT NULL").fetchall()]
+        stats["masked_bids_no_legal_form"] = _mask_names(con, [n for n in names if privacy.mask_reason(n, strict) == "no_legal_form"],
+                                                         privacy.MASKED_UNNAMED, False)
     return stats
 
 
 def build(raw_dir: str | Path, out_dir: str | Path = "data/processed", full: bool = False, *, hy_raw: str | Path | None = None,
-          ru_raw: str | Path | None = None, ids_file: str | Path | None = None, person_review: str | Path | None = None) -> dict:
+          ru_raw: str | Path | None = None, ids_file: str | Path | None = None, person_review: str | Path | None = None,
+          require_ids: bool = False, strict: bool = privacy.STRICT_NO_LEGAL_FORM) -> dict:
     raw, out = Path(raw_dir), Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     index = load_index(raw)
@@ -195,8 +223,8 @@ def build(raw_dir: str | Path, out_dir: str | Path = "data/processed", full: boo
             for t in COLUMNS:
                 con.execute(f"DELETE FROM {t} WHERE tid IN (SELECT tid FROM changed)")
                 con.execute(f"COPY {t} FROM '{_q(files[t])}' ({CSV_OPTS})")
-    ie_ids, person_ids, review, info = _extra_masking(out, hy_raw, ru_raw, ids_file)
-    mstats = _mask_in_db(con, ie_ids, person_ids, review, person_review) if (ie_ids or person_ids) else {}
+    ie_ids, person_ids, review, info = _extra_masking(con, out, hy_raw, ru_raw, ids_file, require_ids)
+    mstats = _mask_in_db(con, ie_ids, person_ids, review, person_review, strict)
     stats.update(info)
     stats.update(mstats)
     if todo or sum(mstats.values()) or not all(p.exists() for p in paths.values()):
@@ -221,18 +249,22 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--full", action="store_true")
     p.add_argument("--hy-raw", help="store of the Armenian pages: also mask entrepreneurs named in hy/ru and private persons (no legal form in the hy name)")
     p.add_argument("--ru-raw", help="store of the Russian pages (used with --hy-raw)")
-    p.add_argument("--ids-file", help=f"supplier ids to mask (default <out>/{IDS_FILE}): written when --hy-raw is given, read otherwise")
+    p.add_argument("--ids-file", default=str(privacy.DEFAULT_IDS_FILE),
+                   help=f"hashed supplier ids to mask (default {privacy.DEFAULT_IDS_FILE}, needs {privacy.KEY_ENV}): written when --hy-raw is given, read otherwise")
+    p.add_argument("--allow-no-ids", action="store_true", help="build without the ids file (local experiments only: never publish the result)")
     p.add_argument("--person-review", default=None, help="CSV of the private-person cases for a human check (default reports/person_review.csv with --hy-raw)")
     a = p.parse_args(sys.argv[1:] if argv is None else argv)
     review = a.person_review or ("reports/person_review.csv" if a.hy_raw else None)
-    s = build(a.raw, a.out, a.full, hy_raw=a.hy_raw, ru_raw=a.ru_raw, ids_file=a.ids_file, person_review=review)
+    s = build(a.raw, a.out, a.full, hy_raw=a.hy_raw, ru_raw=a.ru_raw, ids_file=a.ids_file, person_review=review, require_ids=not a.allow_no_ids)
     print(f"rebuilt {s['rebuilt']} tids ({s['new']} new) of {s['tids_in_index']} in the index; rows: tenders {s['rows_tenders']}, "
           f"lots {s['rows_lots']}, bids {s['rows_bids']}; parse warnings {s['parse_warnings']}; "
           f"pages missing {s['pages_missing_on_disk']}; kept although not 200 now {s['stored_tids_not_200_now']}")
-    if "masked_bids_person_rule" in s or "masked_bids_translation_marker" in s:
+    if s.get("masked_bids_person_rule") or s.get("masked_bids_translation_marker"):
         print(f"masked beyond the English page: {s.get('masked_bids_translation_marker', 0)} bids (entrepreneur marker in hy/ru), "
               f"{s.get('masked_bids_person_rule', 0)} bids (no legal form in the hy name)"
               + (f"; review list: {review}" if a.hy_raw else ""))
+    print(f"masked in this run: {s.get('masked_bids_name_marker', 0)} bids (marker in the name), "
+          f"{s.get('masked_bids_no_legal_form', 0)} bids (strict rule: no legal form)")
     return 0
 
 

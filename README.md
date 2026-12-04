@@ -23,16 +23,16 @@ python -m apw.flags_sql data/processed reports/flags       # the same flags in S
 python -m apw.site_data data/processed site/data           # JSON for the web page in site/ (aggregates only, no names)
 python -m apw.implausible_profile data/processed reports/implausible_profile   # LOCAL ONLY: firms with implausible bids (has names, git-ignored)
 python -m apw.explore_data data/processed site/data/explore   # explorer data WITH names (git-ignored, built by the pages workflow; also done by apw.site_data)
-python -m apw.release_status                              # is the data-v1 release published? -> site/data/release.json (the page says "coming soon" until it is)
+python -m apw.release_status                              # is the data-v2 release published? -> site/data/release.json (the page says "coming soon" until it is)
 python -m apw.site_static                                  # English fallback text in site/index.html (also done by apw.site_data)
-python -m apw.release data/processed release/data-v1 data-v1   # CSV.gz + Parquet + README + SHA256SUMS; prints the `gh release create` command
+python -m apw.release data/processed release/data-v2 data-v2   # CSV.gz + Parquet + README + SHA256SUMS; prints the `gh release create` command
 python -m http.server -d site 8000                         # preview the page (languages: ?lang=en|hy|ru)
 ```
 
 Web page (`site/`, no build): texts are in `site/i18n/{en,hy,ru}.json` (a test keeps the key sets identical), the switcher remembers the choice in `?lang=` and localStorage.
 The Armenian text is a machine translation: the page shows a "under review" note until `hy_machine_translation_note` is set to `false` in `site/config.json`.
 The explorer (`site/explore.html`, `site/explore.js`) is a searchable table of every tender with its lots and bids, facts only (no flags or labels; individual entrepreneurs masked). Column names, statuses and procurement types use the portal's own words in each language; by default it shows completed tenders only (status Finished and Award), the other statuses are one filter away. Titles, buyers and participant names come from the English version of the portal for now; the collector can already fetch the Armenian and Russian versions (`collect --lang hy|ru`, see `docs/operations.md`). Its data (`site/data/explore/`: `tenders.json`, `shards.json` and `lots_bids_<first-tid>.json` shards of consecutive tender ids, about 0.2 MB gzipped each, so opening a tender on a slow 4G connection takes about 1.5 s) contains buyer and supplier names and is large, so it is git-ignored and built only when the page is published; `explore_data.check` (run by the workflow and by tests) rejects judgement-like column names, unmasked entrepreneurs and a `tenders.json` over 6 MB, an oversized shard or a shard missing from the index.
-Index.html already contains the English text (pre-rendered from `en.json`, so the page is readable before or without JavaScript); `app.js` swaps in the chosen language. Counted nouns use `plural.<word>.<category>` strings and `Intl.PluralRules` (ru: 1 компания / 2–4 компании / 5+ компаний). Terms: "risk indicator" = ռիսկի ցուցիչ / индикатор риска. The data release (`data-v1`) holds tenders, lots and bids only, with individual entrepreneurs masked and no flag columns; licence CC BY 4.0.
+Index.html already contains the English text (pre-rendered from `en.json`, so the page is readable before or without JavaScript); `app.js` swaps in the chosen language. Counted nouns use `plural.<word>.<category>` strings and `Intl.PluralRules` (ru: 1 компания / 2–4 компании / 5+ компаний). Terms: "risk indicator" = ռիսկի ցուցիչ / индикатор риска. The data release (`data-v2`) holds tenders, lots and bids only, with individual entrepreneurs, private persons and names without a legal form masked, and no flag columns; licence CC BY 4.0.
 
 Crawling, storage and automation (Mac agents, GitHub Actions, store merge): `docs/operations.md`.
 

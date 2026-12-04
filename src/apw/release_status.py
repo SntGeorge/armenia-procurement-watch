@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 DEFAULT_REPO = "SntGeorge/armenia-procurement-watch"
-DEFAULT_TAG = "data-v1"
+DEFAULT_TAG = "data-v2"
 DEFAULT_OUT = "site/data/release.json"
 
 
