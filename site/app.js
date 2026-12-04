@@ -2,45 +2,12 @@
 (function () {
   "use strict";
   var FILES = ["summary", "by_year", "by_type", "price_drop", "implausible", "completeness", "release"];
-  var LANGS = ["en", "hy", "ru"];
-  var LOCALE = { en: "en-US", hy: "hy-AM", ru: "ru-RU" };
   var COL = { single: "#b5472f", elim: "#e0a458", comp: "#2f6f8f" };
   var NS = "http://www.w3.org/2000/svg";
   var BIN_LABELS = ["0–1%", "1–5%", "5–10%", "10–20%", "20–30%", "30–50%", "50%+"];
-  var state = { data: null, strings: {}, lang: "en", config: { default_language: "en", hy_machine_translation_note: true } };
+  var A = window.APW, state = A.state, nf = A.nf, t = A.t;
+  var lastW = 0, resizeTimer = null;
 
-  // ---------- helpers
-  function store(op, key, val) { try { return op === "get" ? window.localStorage.getItem(key) : window.localStorage.setItem(key, val); } catch (e) { return null; } }
-  function nf(v, d) { return Number(v).toLocaleString(LOCALE[state.lang], { minimumFractionDigits: d, maximumFractionDigits: d }); }
-  var FMT = {
-    int: function (v) { return nf(v, 0); },
-    pct1: function (v) { return nf(v, 1) + "%"; },
-    date: function (v) {
-      var d = new Date(v + "T00:00:00Z");
-      return isNaN(d) ? v : d.toLocaleDateString(LOCALE[state.lang], { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
-    }
-  };
-  function lookup(path, params) {
-    if (params && Object.prototype.hasOwnProperty.call(params, path)) { return params[path]; }
-    var p = path.split("."), v = state.data[p[0]];
-    for (var i = 1; v != null && i < p.length; i++) { v = v[p[i]]; }
-    return v;
-  }
-  // plural word for a number: strings "plural.<base>.<category>", category from Intl.PluralRules (ru: one/few/many, hy and en: one/other)
-  function plural(base, n) {
-    var cat = new Intl.PluralRules(LOCALE[state.lang]).select(Number(n)), s = state.strings;
-    var w = s["plural." + base + "." + cat];
-    return w != null ? w : (s["plural." + base + ".other"] || "");
-  }
-  function fill(str, params) {
-    return str.replace(/\{([^}|]+)(?:\|([\w:]+))?\}/g, function (m, path, f) {
-      var v = lookup(path, params);
-      if (v == null) { return m; }
-      if (!f) { return String(v); }
-      return f.indexOf("plural:") === 0 ? plural(f.slice(7), v) : FMT[f](v);
-    });
-  }
-  function t(key, params) { var s = state.strings[key]; return s == null ? key : fill(s, params); }
   function el(name, attrs, text) {
     var e = document.createElementNS(NS, name);
     for (var k in attrs) { e.setAttribute(k, attrs[k]); }
@@ -173,65 +140,10 @@
     document.getElementById("note-comp").textContent = txt + t("m.comp_note2", { lots_pct: c.lots.ours_pct_of_theirs });
   }
 
-  // ---------- texts
-  function applyTexts() {
-    document.documentElement.lang = state.lang;
-    document.title = t("meta.title");
-    var meta = document.querySelector('meta[name="description"]'); if (meta) { meta.setAttribute("content", t("meta.description")); }
-    document.getElementById("langs").setAttribute("aria-label", t("ui.language"));
-    Array.prototype.forEach.call(document.querySelectorAll("#langs button"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-lang") === state.lang)); });
-    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n]"), function (n) { 
-      var soon = n.getAttribute("data-i18n-soon"), rel = state.data.release;   // release not published yet: "coming soon" instead of a dead link
-      n.innerHTML = t(soon && !(rel && rel.published) ? soon : n.getAttribute("data-i18n"));
-    });
-    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n-aria]"), function (n) { n.setAttribute("aria-label", t(n.getAttribute("data-i18n-aria"))); });
-    Array.prototype.forEach.call(document.querySelectorAll("[data-t]"), function (n) { n.textContent = fill(n.getAttribute("data-t")); });
-    document.getElementById("mt-note").hidden = !(state.lang === "hy" && state.config.hy_machine_translation_note);
-  }
-  function render() { applyTexts(); chartYear(); chartType(); chartDrop(); chartImpl(); completeness(); }
-
-  function loadJSON(url) { return fetch(url).then(function (r) { if (!r.ok) { throw new Error(url); } return r.json(); }); }
-  function loadStrings(lang) {
-    if (state.cache && state.cache[lang]) { return Promise.resolve(state.cache[lang]); }
-    return loadJSON("i18n/" + lang + ".json").then(function (s) { state.cache = state.cache || {}; state.cache[lang] = s; return s; });
-  }
-  function setLang(lang, remember) {
-    if (LANGS.indexOf(lang) < 0) { lang = "en"; }
-    return loadStrings(lang).then(function (s) {
-      state.lang = lang; state.strings = s;
-      if (remember) {
-        store("set", "apw_lang", lang);
-        try { var u = new URL(window.location.href); u.searchParams.set("lang", lang); window.history.replaceState(null, "", u.toString()); } catch (e) { /* ignore */ }
-      }
-      if (state.data) { render(); }
-    });
-  }
-  function initialLang() {
-    var q = null;
-    try { q = new URLSearchParams(window.location.search).get("lang"); } catch (e) { q = null; }
-    if (LANGS.indexOf(q) >= 0) { return q; }
-    var saved = store("get", "apw_lang");
-    if (LANGS.indexOf(saved) >= 0) { return saved; }
-    var nav = ((navigator.language || "en") + "").slice(0, 2).toLowerCase();
-    return LANGS.indexOf(nav) >= 0 ? nav : (LANGS.indexOf(state.config.default_language) >= 0 ? state.config.default_language : "en");
-  }
-
-  Array.prototype.forEach.call(document.querySelectorAll("#langs button"), function (b) {
-    b.addEventListener("click", function () { setLang(b.getAttribute("data-lang"), true); });
-  });
-  var resizeTimer = null, lastW = 0;
+  function render() { chartYear(); chartType(); chartDrop(); chartImpl(); completeness(); lastW = document.getElementById("chart-year").clientWidth; }
   window.addEventListener("resize", function () {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(function () { var w = document.getElementById("chart-year").clientWidth; if (state.data && w !== lastW) { lastW = w; render(); } }, 200);
+    resizeTimer = setTimeout(function () { var w = document.getElementById("chart-year").clientWidth; if (state.data.summary && w !== lastW) { render(); } }, 200);
   });
-
-  loadJSON("config.json").catch(function () { return state.config; }).then(function (c) { state.config = c; })
-    .then(function () { return Promise.all(FILES.map(function (f) { return loadJSON("data/" + f + ".json"); })); })
-    .then(function (all) { state.data = {}; FILES.forEach(function (f, i) { state.data[f] = all[i]; }); return setLang(initialLang(), false); })
-    .then(function () { lastW = document.getElementById("chart-year").clientWidth; })
-    .catch(function (e) {
-      var p = document.createElement("p"); p.className = "warn";
-      p.textContent = (state.strings["ui.load_error"] || "Could not load the data files ({error}). Open the page through a web server, not as a local file.").replace("{error}", e.message);
-      document.querySelector("main").insertBefore(p, document.querySelector(".hero"));
-    });
+  A.start({ data: FILES, render: render });
 })();

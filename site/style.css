@@ -51,3 +51,47 @@ html[lang="hy"] body, html[lang="ru"] body { line-height: 1.5; }
   table.plain th, table.plain td { padding: 6px 4px; overflow-wrap: anywhere; hyphens: auto; }
   table.plain th:first-child, table.plain td:first-child { width: 34%; }
 }
+
+/* ---- explorer */
+.navlink { margin: 4px 0 0; font-size: 15px; }
+main.wide { max-width: 1100px; }
+.controls { display: grid; grid-template-columns: 2fr 1fr 1fr 1.3fr 1.3fr; gap: 10px; margin: 8px 0 4px; }
+.controls label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); gap: 3px; min-width: 0; }
+.controls input, .controls select, .controls button, .pager button { font: inherit; font-size: 15px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; min-width: 0; }
+.sortrow { display: flex; gap: 6px; } .sortrow select { flex: 1; min-width: 0; } .sortrow button { cursor: pointer; }
+table.ex { border-collapse: collapse; width: 100%; font-size: 14px; table-layout: fixed; }
+table.ex > thead > tr > th { overflow: hidden; text-align: left; vertical-align: bottom; border-bottom: 2px solid var(--line); padding: 4px 6px; font-size: 13px; }
+table.ex > thead th button { all: unset; cursor: pointer; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; hyphens: auto; }
+table.ex > thead th[aria-sort="ascending"] button::after { content: " ↑"; } table.ex > thead th[aria-sort="descending"] button::after { content: " ↓"; }
+table.ex > tbody > tr > td { padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+table.ex > tbody > tr > td.nr, table.ex > thead th.nr { text-align: right; }
+table.ex th:nth-child(1) { width: 11%; } table.ex th:nth-child(2) { width: 23%; } table.ex th:nth-child(3) { width: 16%; }
+table.ex th:nth-child(4), table.ex th:nth-child(5) { width: 8%; } table.ex th:nth-child(6) { width: 9%; } table.ex th:nth-child(7) { width: 6%; } table.ex th:nth-child(8) { width: 10%; } table.ex th:nth-child(9) { width: 9%; }
+tr.row { cursor: pointer; } tr.row:hover td { background: #f3f3ec; } tr.row.open td { background: #eef3f7; }
+tr.row .toggle { all: unset; cursor: pointer; color: var(--c); text-decoration: underline; overflow-wrap: anywhere; }
+tr.detail > td { background: #f7f9fa; padding: 10px 12px 16px; }
+.lot { margin: 10px 0 14px; } .lot h4 { margin: 0 0 4px; font-size: 14px; }
+.lot .est { color: var(--muted); font-size: 13px; margin: 0 0 4px; }
+.bids { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: auto; }
+.bids th, .bids td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
+.bids .nr { text-align: right; white-space: nowrap; } .bids .rej { color: var(--a); font-weight: 600; }
+.portal { display: inline-block; margin-top: 6px; font-size: 14px; }
+.pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin: 14px 0; }
+.pager button { cursor: pointer; } .pager button:disabled { opacity: .45; cursor: default; }
+.tablewrap-in { overflow-x: auto; }
+@media (max-width: 860px) {
+  .controls { grid-template-columns: 1fr 1fr; } .controls .f-search { grid-column: 1 / -1; } .controls .f-sort { grid-column: 1 / -1; }
+  table.ex, table.ex > tbody, table.ex > tbody > tr, table.ex > tbody > tr > td { display: block; width: 100%; }
+  table.ex > thead { display: none; }
+  tr.row { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 10px; background: var(--card); padding: 6px 4px; }
+  table.ex > tbody > tr > td { border: 0; padding: 3px 8px; }
+  table.ex > tbody > tr > td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-size: 12px; }
+  table.ex > tbody > tr > td.nr { text-align: left; }
+  .bids, .bids tbody, .bids tr, .bids td { display: block; width: 100%; }
+  .bids thead { display: none; }
+  .bids tr { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 6px; padding: 3px 0; background: #fff; }
+  .bids td, .bids td.nr { border: 0; padding: 2px 8px; text-align: left; }
+  .bids td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-size: 12px; }
+  tr.detail { margin: -6px 0 10px; } table.ex > tbody > tr.detail > td { border-radius: 0 0 8px 8px; padding: 8px 8px 12px; }
+}
+[hidden] { display: none !important; }

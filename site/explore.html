@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" data-title="x.title" data-description="x.description">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explore the data: Armenia Procurement Watch</title>
+<meta name="description" content="Search and browse every collected Armenian public e-auction: buyers, tenders, lots and bids, as published on the portal. Facts only.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="langs" role="group" aria-label="Language" id="langs">
+    <button type="button" data-lang="en" lang="en">EN</button>
+    <button type="button" data-lang="hy" lang="hy">ՀՅ</button>
+    <button type="button" data-lang="ru" lang="ru">РУ</button>
+  </div>
+</div>
+<div class="mt" id="mt-note" hidden data-i18n="ui.mt_note">Machine translation, under review. The English version is the reference.</div>
+<header>
+  <p class="kicker" data-i18n="x.kicker">Armenia Procurement Watch</p>
+  <h1 data-i18n="x.h1">Explore the data</h1>
+  <p class="navlink"><a data-keeplang href="index.html" data-i18n="nav.summary">← Back to the summary</a></p>
+  <p class="lead" data-i18n="x.lead">Every tender in our collection, as published on the portal. Search, filter, and open a tender to see its lots and bids. This page shows facts only: no scores, no labels.</p>
+</header>
+
+<main class="wide">
+<p class="warn" id="no-data" hidden data-i18n="x.no_data">The explorer data is not part of this copy of the site: it is built when the page is published.</p>
+<section class="controls" aria-label="Filters">
+  <label class="f-search"><span data-i18n="x.search">Search</span><input type="search" id="q" autocomplete="off" data-i18n-placeholder="x.search.ph" placeholder="Buyer, title or code"></label>
+  <label><span data-i18n="x.year">Year</span><select id="f-year"></select></label>
+  <label><span data-i18n="x.type">Type</span><select id="f-type"></select></label>
+  <label><span data-i18n="x.status">Status</span><select id="f-status"></select></label>
+  <label class="f-sort"><span data-i18n="x.sort">Sort by</span><span class="sortrow"><select id="f-sort"></select><button type="button" id="f-dir" aria-label="Sort direction">↓</button></span></label>
+</section>
+<p class="note" id="count" role="status" aria-live="polite"></p>
+<table class="ex" id="ex">
+  <thead><tr>
+    <th data-col="code"><button type="button" data-sort="code" data-i18n="x.th.code">Code</button></th>
+    <th data-col="title"><button type="button" data-sort="title" data-i18n="x.th.title">Title</button></th>
+    <th data-col="buyer"><button type="button" data-sort="buyer" data-i18n="x.th.buyer">Buyer</button></th>
+    <th data-col="type"><button type="button" data-sort="type" data-i18n="x.th.type">Type</button></th>
+    <th data-col="status"><button type="button" data-sort="status" data-i18n="x.th.status">Status</button></th>
+    <th data-col="published"><button type="button" data-sort="published" data-i18n="x.th.published">Published</button></th>
+    <th data-col="n_lots" class="nr"><button type="button" data-sort="n_lots" data-i18n="x.th.n_lots">Lots</button></th>
+    <th data-col="sum_estimate" class="nr"><button type="button" data-sort="sum_estimate" data-i18n="x.th.sum_estimate">Estimate</button></th>
+    <th data-col="n_lots_one_valid_bid" class="nr"><button type="button" data-sort="n_lots_one_valid_bid" data-i18n="x.th.n_lots_one_valid_bid">Lots with one valid bid</button></th>
+  </tr></thead>
+  <tbody></tbody>
+</table>
+<nav class="pager" aria-label="Pages">
+  <button type="button" id="prev" data-i18n="x.prev">Previous</button>
+  <span id="pageinfo"></span>
+  <button type="button" id="next" data-i18n="x.next">Next</button>
+</nav>
+<p class="note" data-i18n="x.note">Data as published on eauction.armeps.am; prices are in the currency shown (mostly AMD). A "valid bid" is a bid that was not rejected. Individual entrepreneurs are shown without a name. These are facts, not accusations: a tender with one bid, or with a rejected bid, proves nothing by itself. Data fetched up to December 3, 2026.</p>
+</main>
+
+<footer><p data-i18n="ft.p">Page built December 4, 2026 from public data. Risk indicators only; nothing here is an accusation against any company or buyer. Author: Yuri, data analyst, Yerevan.</p></footer>
+<script src="common.js"></script>
+<script src="explore.js"></script>
+</body>
+</html>

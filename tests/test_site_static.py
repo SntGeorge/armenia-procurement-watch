@@ -20,8 +20,15 @@ def copy_site(tmp_path: Path) -> Path:
     return dst
 
 
-def test_committed_index_html_is_in_step_with_en_json_and_data():
-    assert site_static.render(SITE) == (SITE / "index.html").read_text(encoding="utf-8"), "run: python -m apw.site_static"
+@pytest.mark.parametrize("page", site_static.PAGES)
+def test_committed_pages_are_in_step_with_en_json_and_data(page):
+    assert site_static.render(SITE, page) == (SITE / page).read_text(encoding="utf-8"), "run: python -m apw.site_static"
+
+
+def test_explorer_fallback_text_and_title():
+    page = (SITE / "explore.html").read_text(encoding="utf-8")
+    assert "<title>Explore the data: Armenia Procurement Watch</title>" in page and "Buyer, title or code" in page
+    assert "Data fetched up to December" in page or "Data fetched up to" in page
 
 
 def test_fallback_text_is_there_before_javascript_runs():

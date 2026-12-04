@@ -68,8 +68,9 @@ def test_no_empty_strings():
 
 
 def test_every_key_used_in_html_exists():
-    html = (SITE / "index.html").read_text(encoding="utf-8")
-    used = set(re.findall(r'data-i18n(?:-aria|-soon)?="([^"]+)"', html))
+    html = "".join((SITE / n).read_text(encoding="utf-8") for n in ("index.html", "explore.html"))
+    used = set(re.findall(r'data-(?:i18n(?:-aria|-soon|-placeholder)?|title|description)="([^"]+)"', html))
+    used |= {f"x.th.{c}" for c in ("code", "title", "buyer", "type", "status", "published", "n_lots", "sum_estimate", "n_lots_one_valid_bid")}
     assert used and used <= set(load("en")), sorted(used - set(load("en")))
 
 

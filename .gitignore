@@ -17,3 +17,5 @@ reports/full_relaunch.csv
 reports/implausible_profile*
 release/
 reports/junk_profile*
+# explorer data has buyer and supplier names and is large: built by the pages workflow, never committed
+site/data/explore/

@@ -53,8 +53,11 @@ jobs:
           python -m apw.site_data data/processed site/data
       - name: English fallback text and release link in index.html
         run: python -m apw.site_static site
-      - name: Check that the JSON has no names
+      - name: Check that the aggregate JSON has no names
         run: python -m apw.site_data --check site/data
+      - name: Check the explorer data (no flag columns, individual entrepreneurs masked, size limit)
+        run: |
+          if [ -d site/data/explore ]; then python -m apw.explore_data --check site/data/explore; else echo "::notice::no explorer data in this build"; fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

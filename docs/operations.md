@@ -46,3 +46,9 @@ Before the first deploy set Settings -> Pages -> Source = "GitHub Actions". To l
 - Data release: `python -m apw.release data/processed release/data-v1 data-v1` builds CSV.gz + Parquet + README + SHA256SUMS (it refuses to run if a flag column is present or an individual entrepreneur is not masked) and prints the `gh release create` command.
 - After publishing the release, re-run the `pages` workflow by hand (Actions > pages > Run workflow): `apw.release_status` asks GitHub whether `data-v1` exists and the "coming soon" text becomes the link. A failed check keeps the previous answer; without one the page says "coming soon".
 - `python -m apw.site_static --check site` fails if `index.html` is out of step with `en.json` and `site/data` (a test does the same).
+
+## Explorer data
+
+- `python -m apw.site_data data/processed site/data` also builds `site/data/explore/` (`apw.explore_data`): `tenders.json` (column-wise, dictionary-encoded, about 5 MB / 0.8 MB gzipped for 36.6 thousand tenders) and `lots_bids_<year>.json` (loaded when a row is opened; the 2025 shard is 14 MB / about 2.3 MB gzipped). Pages serves them gzip-compressed.
+- The folder has names and is git-ignored: only the `pages` workflow produces it, from the raw store. `python -m apw.explore_data --check site/data/explore` fails on a column name that sounds like a judgement (flag, risk, implausible, single...), an unmasked individual entrepreneur, or `tenders.json` above 6 MB. If the size limit is hit, shorten titles or split the file.
+- Columns: tid, code, buyer, title, type, status, published, n_lots, currency, sum_estimate, n_lots_one_valid_bid ("valid" = not rejected). Estimates come from the bid tables (a lot nobody bid on has none unless the lot row has an initial price); several currencies in one tender leave the sum empty.
