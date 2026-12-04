@@ -1,0 +1,65 @@
+{
+ "population": "awarded lots with a valid first-place bid and a comparable estimate",
+ "bins": [
+  "above estimate",
+  "0 to 1%",
+  "1 to 5%",
+  "5 to 10%",
+  "10 to 20%",
+  "20 to 30%",
+  "30 to 50%",
+  "50% and more"
+ ],
+ "single_bid": {
+  "lots": 81484,
+  "counts": [
+   3,
+   53908,
+   15731,
+   3132,
+   3419,
+   1941,
+   1716,
+   1634
+  ],
+  "pct": [
+   0.0,
+   66.16,
+   19.31,
+   3.84,
+   4.2,
+   2.38,
+   2.11,
+   2.01
+  ],
+  "median_drop_pct": 0.01
+ },
+ "competitive": {
+  "lots": 127634,
+  "counts": [
+   3,
+   6665,
+   18458,
+   9300,
+   20006,
+   20852,
+   29750,
+   22600
+  ],
+  "pct": [
+   0.0,
+   5.22,
+   14.46,
+   7.29,
+   15.67,
+   16.34,
+   23.31,
+   17.71
+  ],
+  "median_drop_pct": 24.1
+ },
+ "definition": {
+  "single_bid": "exactly one real valid bid",
+  "competitive": "two or more valid bids"
+ }
+}

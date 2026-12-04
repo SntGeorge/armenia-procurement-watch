@@ -30,6 +30,11 @@ The site answers in 4-7 s on its own, but GitHub-hosted runners mostly get timeo
 After a merge: `python -m apw.build <raw dir> data/processed` (incremental, ~30 s for 24k pages; `--full` to rebuild),
 then `python -m apw.flags_sql data/processed reports/flags`. Output is the same as `python -m apw.flags <raw dir> reports/flags`.
 
+## Web page (GitHub Pages)
+`site/` is plain HTML + JS + small JSON (no build step). `python -m apw.site_data data/processed site/data` rebuilds the JSON; `python -m apw.site_data --check site/data`
+fails if a file is missing or a key could carry a name. The workflow `pages.yml` runs after `daily` succeeds (and by hand): restore the raw store, `apw.build`, `apw.site_data`, deploy.
+Before the first deploy set Settings -> Pages -> Source = "GitHub Actions". To look at the page locally: `cd site && python -m http.server`.
+
 ## Local alternatives
 - Full history in the background: `./scripts/run_full_crawl.sh` (log `logs/full_crawl.log`, stop with `--stop`).
 - Daily update on a Mac: `./scripts/install_launchd.sh` (06:40, runs at wake-up), remove with `--remove`; log `logs/daily.log`, report `reports/latest.md`.

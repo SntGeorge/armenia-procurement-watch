@@ -43,6 +43,9 @@ The summary prints the thresholds it was computed with. Changing a threshold cha
 - **Caveat:** an extra zero typed by mistake looks the same. Every junk bid on our data was rejected. The summary counts junk bids and the lots that have them,
   split by the number of real valid bids left. It does not call them a risk.
 
+Who places junk bids: `python -m apw.junk_profile` writes a local, git-ignored profile (firms, tenders, buyers, and the winners they most often meet in a tender, with lift).
+Junk bids are common (about a third of awarded tenders have one), so a single junk bid says nothing about a firm; the pattern across many buyers is what to look at.
+
 ## 3a. Cheaper bid rejected (`cheaper_rejected`)
 - **Formula:** a real bid was rejected, its value without VAT is below that of the best valid bid (the winner, or the lowest-place valid bid
   when place 1 was rejected) and its price incl. VAT is not above the estimate.

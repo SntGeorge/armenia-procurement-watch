@@ -20,6 +20,8 @@ python -m apw.buyers data/raw reports/buyers_review.md     # buyer names: ambigu
 python -m apw.flags data/raw reports/flags                 # red flags: public *_summary + private (git-ignored) detail files
 python -m apw.build data/raw data/processed                # raw pages -> Parquet tables (incremental; git-ignored)
 python -m apw.flags_sql data/processed reports/flags       # the same flags in SQL (DuckDB), identical output
+python -m apw.site_data data/processed site/data           # JSON for the web page in site/ (aggregates only, no names)
+python -m apw.junk_profile data/processed reports/junk_profile   # LOCAL ONLY: firms with junk bids (has names, git-ignored)
 ```
 
 Crawling, storage and automation (Mac agents, GitHub Actions, store merge): `docs/operations.md`.

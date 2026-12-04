@@ -1,0 +1,59 @@
+name: pages
+
+# Rebuilds site/data from the raw store and publishes site/ on GitHub Pages.
+# Runs after the daily workflow finishes (and by hand). One-time setup: Settings -> Pages -> Source = "GitHub Actions".
+on:
+  workflow_run:
+    workflows: [daily]
+    types: [completed]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # a daily run that failed or was skipped leaves the page as it is
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      PYTHONPATH: src
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Restore raw store
+        id: restore
+        run: |
+          if scripts/store.sh restore && [ -f data/raw/_full_done ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No complete raw store - the page keeps the committed site/data."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build tables and site data
+        if: steps.restore.outputs.ok == 'true'
+        run: |
+          python -m apw.build data/raw data/processed
+          python -m apw.site_data data/processed site/data
+      - name: Check that the JSON has no names
+        run: python -m apw.site_data --check site/data
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

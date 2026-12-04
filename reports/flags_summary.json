@@ -84,6 +84,12 @@
       "buyer_min_tenders": 10,
       "buyer_min_share": 0.5
     },
+    "junk_profile": {
+      "min_firm_tenders": 5,
+      "serial_min_tenders": 10,
+      "min_joint_tenders": 10,
+      "top_n": 25
+    },
     "site_totals": {
       "tenders": 31739,
       "lots": 370239
@@ -285,12 +291,12 @@
       "lots_of_buyers_with_cut_names_skipped": 2379
     },
     "co_bidding": {
-      "tenders_considered": 23535,
+      "tenders_considered": 23327,
       "tenders_skipped_too_many_participants": 0,
-      "suppliers_with_enough_tenders": 1339,
-      "pairs_with_enough_joint_tenders": 8785,
-      "pairs_flagged": 257,
-      "suppliers_in_flagged_pairs": 265
+      "suppliers_with_enough_tenders": 1266,
+      "pairs_with_enough_joint_tenders": 7963,
+      "pairs_flagged": 244,
+      "suppliers_in_flagged_pairs": 248
     }
   }
 }

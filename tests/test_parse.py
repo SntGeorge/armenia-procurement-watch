@@ -247,3 +247,14 @@ def test_cli_masks_individual_entrepreneurs_in_published_csv(tmp_path):
     companies = [r for r in rows if r["is_individual_entrepreneur"] == "False"]
     assert companies and all(r["supplier_id"] and r["supplier_name"] != MASKED_NAME for r in companies)
     assert "ԱՁ" not in (tmp_path / "out" / "bids.csv").read_text(encoding="utf-8")
+
+
+def test_individual_entrepreneur_markers_in_all_spellings():
+    from apw.parse import _INDIVIDUAL
+    ie = ["[name removed]", "[name removed]", "[name removed]", "[name removed]", "[name removed]", "[name removed]",
+          "[name removed]", "[name removed]", "[name removed]",
+          "[name removed]", "[name removed]", "[name removed]", "[name removed]",
+          "[name removed]", "[name removed]", "Ruben ԱՁ"]
+    companies = ["Unipack LLC", "ԲԻ ԹՈՒ ՋԻ ՍՊԸ", "PERTSH LLC", "«VST SKY» LLC", "Pepsi Armenia CJSC", "Ipsum Trade LLC", "Armenian State Pedagogical University", "[name removed]"]
+    assert [n for n in ie if not _INDIVIDUAL.search(n)] == []
+    assert [n for n in companies if _INDIVIDUAL.search(n)] == []

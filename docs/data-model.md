@@ -46,6 +46,11 @@ money as DECIMAL(38,8) (exact; the fresh data has up to 6 decimals), VAT percent
 `bids.row_no` (row order in the page, part of the key). Individual entrepreneurs are masked as in the parser output (name replaced, supplier id empty).
 The build is incremental: only tids whose `fetched_at` changed are parsed again; `--full` rebuilds everything. `_build_report.json` has the counts.
 
+## Individual entrepreneurs
+A bidder is treated as an individual entrepreneur when its name carries a marker: ԱՁ, I/E, IE, PE, P/E, P.E., IP, ИП, "individual / private entrepreneur", "private enterprise",
+"sole proprietor(ship)", "անհատ ձեռնարկատեր". Their name and supplier id are removed in every table and output. A person's name written with no marker at all cannot be
+recognised by rule, so a few such bidders may still appear as companies (a list of exceptions can be added if they are found).
+
 ## Known data oddities (from the pilot)
 - Amounts like `1e16 AMD` and a last price of `0.00` next to a huge last value appear; they are stored as published.
 - The same buyer appears under several spellings (Armenian / English); the page has no buyer id, so buyers are keyed by name for now.

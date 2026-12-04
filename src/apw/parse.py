@@ -85,7 +85,11 @@ _MONEY = re.compile(r"^\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*([A-Za-z]{3})?\s*
 _CURRENCY_ONLY = re.compile(r"^\s*[A-Za-z]{3}\s*$")
 _PCT = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*%\s*$")
 _ID = re.compile(r"/id/(\d+)")
-_INDIVIDUAL = re.compile(r"(?<!\w)(?:ԱՁ|Ա/Ձ|Ա\.Ձ|I/E)(?!\w)|individual entrepreneur", re.I)
+# Individual entrepreneurs write the form in many ways: abbreviations (case-sensitive, whole token) and words. Over-masking is the safe side.
+# A person's name with no marker at all cannot be recognised; see docs/data-model.md.
+_INDIVIDUAL = re.compile(
+    r"(?<!\w)(?:ԱՁ|Ա/Ձ|Ա\.Ձ|I/E|IE|PE|P/E|P\.E\.?|I\.E\.?|IP|ИП|ԱՁ)(?!\w)"
+    r"|(?i:individual entrepreneur|private entrepreneur|private enterprise|sole proprietor|entrepreneur|ձեռնարկատեր|անհատ|предпринимател)")
 _KNOWN_PARTICIPANT_STATUS = {"", "Rejected"}
 _BID_CELLS = 11
 _DT_FORMAT = "%Y-%m-%d %H:%M:%S"

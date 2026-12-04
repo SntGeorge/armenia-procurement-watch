@@ -55,6 +55,8 @@ and update the ticks + "Notes" at the end of the session.
 
 ## Stage 6 — Publish
 - [ ] README: 3–5 findings in plain language, method, limits ("risk signal, not proof"), how to run
+- [x] GitHub Pages v1: `site/` (index.html, app.js, style.css, no framework), data from `python -m apw.site_data`, workflow `.github/workflows/pages.yml` (after `daily`); one-time setup: Settings -> Pages -> Source = GitHub Actions
+- [ ] Pages: link to the dataset release once it exists (the page now says it is planned)
 - [ ] GitHub Pages: summary charts + downloadable data
 - [ ] Data release (CSV/Parquet/OCDS) attached to a GitHub Release
 - [ ] Tables tenders / lots / bids in Parquet + CSV as release assets (no buyer/supplier-level flag files before this stage is decided)

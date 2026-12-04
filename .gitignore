@@ -14,3 +14,4 @@ logs/
 reports/flags_*.csv
 reports/flags_detail.*
 reports/full_relaunch.csv
+reports/junk_profile*

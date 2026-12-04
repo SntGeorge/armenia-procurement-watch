@@ -1,0 +1,87 @@
+{
+ "tenders": {
+  "ours": 36563,
+  "theirs": 31739,
+  "difference": 4824,
+  "ours_pct_of_theirs": 115.2
+ },
+ "lots": {
+  "ours": 304324,
+  "theirs": 370239,
+  "difference": -65915,
+  "ours_pct_of_theirs": 82.2
+ },
+ "by_status": {
+  "Finished": {
+   "tenders": 23305,
+   "lots": 278038,
+   "distinct_codes": 23173
+  },
+  "Failed": {
+   "tenders": 7610,
+   "lots": 8893,
+   "distinct_codes": 7556
+  },
+  "Changed": {
+   "tenders": 3755,
+   "lots": 10,
+   "distinct_codes": 2997
+  },
+  "Award": {
+   "tenders": 645,
+   "lots": 12990,
+   "distinct_codes": 644
+  },
+  "Canceled": {
+   "tenders": 639,
+   "lots": 0,
+   "distinct_codes": 629
+  },
+  "Published": {
+   "tenders": 376,
+   "lots": 0,
+   "distinct_codes": 376
+  },
+  "Accept rating": {
+   "tenders": 92,
+   "lots": 2104,
+   "distinct_codes": 92
+  },
+  "Նոր": {
+   "tenders": 61,
+   "lots": 0,
+   "distinct_codes": 58
+  },
+  "Before accept correction": {
+   "tenders": 36,
+   "lots": 1432,
+   "distinct_codes": 36
+  },
+  "Accept correction rating": {
+   "tenders": 32,
+   "lots": 621,
+   "distinct_codes": 32
+  },
+  "End bid": {
+   "tenders": 11,
+   "lots": 179,
+   "distinct_codes": 11
+  },
+  "Live": {
+   "tenders": 1,
+   "lots": 57,
+   "distinct_codes": 1
+  }
+ },
+ "hypothesis": {
+  "left_out_statuses": [
+   "Changed",
+   "Canceled",
+   "Published",
+   "Նոր"
+  ],
+  "tenders_left_out": 4831,
+  "ours_without_them": 31732,
+  "difference_vs_site": -7
+ }
+}

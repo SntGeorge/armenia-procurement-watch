@@ -1,0 +1,49 @@
+{
+ "population": "lots of awarded tenders with at least one valid bid",
+ "min_lots_per_row": 1000,
+ "rows": [
+  {
+   "type": "Goods",
+   "lots": 240337,
+   "single_bid": 82644,
+   "single_bid_pct": 34.39,
+   "eliminated_to_one": 26238,
+   "eliminated_to_one_pct": 10.92,
+   "one_valid_bid_pct": 45.3,
+   "single_bid_no_drop": 52058,
+   "single_bid_no_drop_pct": 21.66,
+   "single_bid_no_drop_pct_of_single_bids_with_price": 65.96,
+   "cheaper_rejected": 3484,
+   "cheaper_rejected_pct": 1.45
+  },
+  {
+   "type": "Services",
+   "lots": 8025,
+   "single_bid": 2037,
+   "single_bid_pct": 25.38,
+   "eliminated_to_one": 757,
+   "eliminated_to_one_pct": 9.43,
+   "one_valid_bid_pct": 34.82,
+   "single_bid_no_drop": 1421,
+   "single_bid_no_drop_pct": 17.71,
+   "single_bid_no_drop_pct_of_single_bids_with_price": 71.8,
+   "cheaper_rejected": 70,
+   "cheaper_rejected_pct": 0.87
+  },
+  {
+   "type": "Works",
+   "lots": 3214,
+   "single_bid": 611,
+   "single_bid_pct": 19.01,
+   "eliminated_to_one": 457,
+   "eliminated_to_one_pct": 14.22,
+   "one_valid_bid_pct": 33.23,
+   "single_bid_no_drop": 432,
+   "single_bid_no_drop_pct": 13.44,
+   "single_bid_no_drop_pct_of_single_bids_with_price": 73.85,
+   "cheaper_rejected": 55,
+   "cheaper_rejected_pct": 1.71
+  }
+ ],
+ "not_shown_too_few_lots": []
+}

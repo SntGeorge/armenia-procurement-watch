@@ -1,0 +1,100 @@
+{
+ "population": "lots of awarded tenders with at least one valid bid",
+ "min_lots_per_row": 1000,
+ "rows": [
+  {
+   "year": 2021,
+   "lots": 11152,
+   "single_bid": 3958,
+   "single_bid_pct": 35.49,
+   "eliminated_to_one": 2156,
+   "eliminated_to_one_pct": 19.33,
+   "one_valid_bid_pct": 54.82,
+   "single_bid_no_drop": 2120,
+   "single_bid_no_drop_pct": 19.01,
+   "single_bid_no_drop_pct_of_single_bids_with_price": 57.78,
+   "cheaper_rejected": 302,
+   "cheaper_rejected_pct": 2.71
+  },
+  {
+   "year": 2022,
+   "lots": 26958,
+   "single_bid": 9478,
+   "single_bid_pct": 35.16,
+   "eliminated_to_one": 3312,
+   "eliminated_to_one_pct": 12.29,
+   "one_valid_bid_pct": 47.44,
+   "single_bid_no_drop": 6016,
+   "single_bid_no_drop_pct": 22.32,
+   "single_bid_no_drop_pct_of_single_bids_with_price": 64.39,
+   "cheaper_rejected": 644,
+   "cheaper_rejected_pct": 2.39
+  },
+  {
+   "year": 2023,
+   "lots": 29643,
+   "single_bid": 9525,
+   "single_bid_pct": 32.13,
+   "eliminated_to_one": 2667,
+   "eliminated_to_one_pct": 9.0,
+   "one_valid_bid_pct": 41.13,
+   "single_bid_no_drop": 6466,
+   "single_bid_no_drop_pct": 21.81,
+   "single_bid_no_drop_pct_of_single_bids_with_price": 68.8,
+   "cheaper_rejected": 506,
+   "cheaper_rejected_pct": 1.71
+  },
+  {
+   "year": 2024,
+   "lots": 55775,
+   "single_bid": 19346,
+   "single_bid_pct": 34.69,
+   "eliminated_to_one": 4567,
+   "eliminated_to_one_pct": 8.19,
+   "one_valid_bid_pct": 42.87,
+   "single_bid_no_drop": 11151,
+   "single_bid_no_drop_pct": 19.99,
+   "single_bid_no_drop_pct_of_single_bids_with_price": 60.92,
+   "cheaper_rejected": 575,
+   "cheaper_rejected_pct": 1.03
+  },
+  {
+   "year": 2025,
+   "lots": 77715,
+   "single_bid": 25796,
+   "single_bid_pct": 33.19,
+   "eliminated_to_one": 8794,
+   "eliminated_to_one_pct": 11.32,
+   "one_valid_bid_pct": 44.51,
+   "single_bid_no_drop": 16139,
+   "single_bid_no_drop_pct": 20.77,
+   "single_bid_no_drop_pct_of_single_bids_with_price": 66.62,
+   "cheaper_rejected": 959,
+   "cheaper_rejected_pct": 1.23
+  },
+  {
+   "year": 2026,
+   "lots": 50257,
+   "single_bid": 17169,
+   "single_bid_pct": 34.16,
+   "eliminated_to_one": 5946,
+   "eliminated_to_one_pct": 11.83,
+   "one_valid_bid_pct": 45.99,
+   "single_bid_no_drop": 12012,
+   "single_bid_no_drop_pct": 23.9,
+   "single_bid_no_drop_pct_of_single_bids_with_price": 72.68,
+   "cheaper_rejected": 623,
+   "cheaper_rejected_pct": 1.24
+  }
+ ],
+ "not_shown_too_few_lots": [
+  {
+   "year": 2019,
+   "lots": 73
+  },
+  {
+   "year": 2020,
+   "lots": 3
+  }
+ ]
+}

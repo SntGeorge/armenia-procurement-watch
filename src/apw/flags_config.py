@@ -18,6 +18,9 @@ DEFAULTS: dict = {
     "single_bid_no_drop": {"max_drop_pct": 1.0},
     # days between publish_time and bid_end_time. floor_days: below it the window is shorter than the practical minimum (data anomaly).
     "short_submission": {"min_days": 7.5, "floor_days": 6.99, "buyer_min_tenders": 10, "buyer_min_share": 0.5},
+    # local profile of firms that place junk bids (apw.junk_profile): a firm counts as a "serial" junk bidder from serial_min_tenders tenders;
+    # pairs (junk bidder, winner) are listed from min_firm_tenders tenders with a junk bid and min_joint_tenders tenders together
+    "junk_profile": {"min_firm_tenders": 5, "serial_min_tenders": 10, "min_joint_tenders": 10, "top_n": 25},
     # totals shown by the site itself (as given by the project author on 2026-12-03); the quality report compares our counts with them
     "site_totals": {"tenders": 31739, "lots": 370239},
 }
