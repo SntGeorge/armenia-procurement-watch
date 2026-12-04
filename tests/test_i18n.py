@@ -89,3 +89,30 @@ def test_risk_indicator_term_is_uniform():
 def test_config_flag_exists():
     cfg = json.loads((SITE / "config.json").read_text(encoding="utf-8"))
     assert isinstance(cfg["hy_machine_translation_note"], bool) and cfg["default_language"] in LANGS
+
+
+PORTAL_STATUSES = ["Published", "End bid", "Live", "Accept rating", "Before accept correction",
+                   "Accept correction rating", "Award", "Finished", "Failed", "Canceled"]   # as listed by the portal's own status filter
+
+
+def test_explorer_uses_portal_words_for_statuses_and_types():
+    ru, hy = load("ru"), load("hy")
+    for lang in LANGS:
+        d = load(lang)
+        for s in PORTAL_STATUSES:
+            assert d[f"x.status.{s}"].strip()
+        for ty in ("Goods", "Services", "Works"):
+            assert d[f"x.type.{ty}"].strip()
+    assert ru["x.status.Finished"] == "Законченный" and ru["x.th.buyer"] == "Покупатель"
+    assert ru["x.type.Goods"] == "Товар" and ru["x.d.place"] == "Занятое место" and ru["x.d.participant"] == "Поданные заявки"
+    assert ru["x.th.sum_estimate"] == "Ориентировочная цена" and ru["x.d.status"] == "Статус участника"
+    assert hy["x.status.Finished"] == "Ավարտված" and hy["x.th.buyer"] == "Գնորդ" and hy["x.type.Goods"] == "Ապրանք"
+    assert load("en")["x.th.buyer"] == "Procurer" and load("en")["x.d.place"] == "Occupied place"
+
+
+def test_explorer_defaults_to_completed_tenders_and_says_so():
+    js = (SITE / "explore.js").read_text(encoding="utf-8")
+    assert 'status: DONE' in js and '"Finished": 1, "Award": 1' in js and 'sort: "published", dir: -1' in js
+    html = (SITE / "explore.html").read_text(encoding="utf-8")
+    assert 'id="status-note"' in html and 'data-i18n="x.names_note"' in html
+    assert "английской версии" in load("ru")["x.names_note"] and "English version" in load("en")["x.names_note"]

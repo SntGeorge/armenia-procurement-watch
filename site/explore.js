@@ -4,10 +4,12 @@
   "use strict";
   var A = window.APW, state = A.state, t = A.t;
   var PAGE = 50, MASKED = "[individual entrepreneur]";
+  var STATUS_ORDER = ["Published", "End bid", "Live", "Accept rating", "Before accept correction", "Accept correction rating", "Award", "Finished", "Failed", "Canceled"];   // the portal's own order
+  var DONE = "__done", DONE_STATUSES = { "Finished": 1, "Award": 1 };   // the default view: completed tenders only
   var COLS = ["code", "title", "buyer", "type", "status", "published", "n_lots", "sum_estimate", "n_lots_one_valid_bid"];
   var TEXT = { code: true, title: true, buyer: true, type: true, status: true };
   var C = null, N = 0, hay = [], years = [], loading = false, index = null, shards = {};
-  var view = { q: "", year: "", type: "", status: "", sort: "published", dir: -1, page: 0, idx: [] };
+  var view = { q: "", year: "", type: "", status: DONE, sort: "published", dir: -1, page: 0, idx: [] };
   var collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   var $ = function (id) { return document.getElementById(id); };
   window.__explore = { fetchMs: null, readyMs: null };
@@ -15,7 +17,8 @@
   function num(v, digits) { return Number(v).toLocaleString(A.LOCALE[state.lang], { maximumFractionDigits: digits }); }
   function h(tag, cls, text) { var e = document.createElement(tag); if (cls) { e.className = cls; } if (text != null) { e.textContent = text; } return e; }
   function clear(n) { while (n.firstChild) { n.removeChild(n.firstChild); } }
-  function typeLabel(v) { return v == null ? "" : (state.strings["type." + v] || v); }
+  function typeLabel(v) { return v == null ? "" : (state.strings["x.type." + v] || v); }
+  function statusLabel(v) { return v == null ? "" : (state.strings["x.status." + v] || v); }   // a status without a portal word stays as published
 
   // ---------- data
   function decode(doc) {
@@ -46,7 +49,8 @@
     for (var i = 0; i < N; i++) {
       if (view.year && !(C.published[i] && C.published[i].slice(0, 4) === view.year)) { continue; }
       if (view.type && C.type[i] !== view.type) { continue; }
-      if (view.status && C.status[i] !== view.status) { continue; }
+      if (view.status === DONE) { if (!DONE_STATUSES[C.status[i]]) { continue; } }
+      else if (view.status && C.status[i] !== view.status) { continue; }
       var ok = true;
       for (var k = 0; k < terms.length; k++) { if (hay[i].indexOf(terms[k]) < 0) { ok = false; break; } }
       if (ok) { idx.push(i); }
@@ -58,17 +62,19 @@
   }
 
   // ---------- controls
-  function fillSelect(sel, values, label, current) {
+  function fillSelect(sel, values, label, current, first) {
     clear(sel);
-    var all = h("option", null, t("x.all")); all.value = ""; sel.appendChild(all);
+    (first || [["", t("x.all")]]).forEach(function (f) { var o = h("option", null, f[1]); o.value = f[0]; sel.appendChild(o); });
     values.forEach(function (v) { var o = h("option", null, label(v)); o.value = v; sel.appendChild(o); });
     sel.value = current;
   }
+  function rank(v) { var k = STATUS_ORDER.indexOf(v); return k < 0 ? 99 : k; }
   function controls() {
     fillSelect($("f-year"), years, String, view.year);
     var uniq = function (col) { var s = {}; C[col].forEach(function (v) { if (v != null) { s[v] = 1; } }); return Object.keys(s).sort(); };
     fillSelect($("f-type"), uniq("type"), typeLabel, view.type);
-    fillSelect($("f-status"), uniq("status"), String, view.status);
+    fillSelect($("f-status"), uniq("status").sort(function (a, b) { return rank(a) - rank(b) || collator.compare(a, b); }), statusLabel, view.status, [[DONE, t("x.status.done")], ["", t("x.status.all")]]);
+    $("status-note").hidden = view.status !== DONE;
     var s = $("f-sort"); clear(s);
     COLS.forEach(function (c) { var o = h("option", null, t("x.th." + c)); o.value = c; s.appendChild(o); });
     s.value = view.sort;
@@ -95,7 +101,7 @@
       var td = cell(tr, "code", null), b = h("button", "toggle", C.code[i] || "—");
       b.type = "button"; b.setAttribute("aria-expanded", "false"); b.setAttribute("title", t("x.open")); td.appendChild(b);
       cell(tr, "title", C.title[i] || "—"); cell(tr, "buyer", C.buyer[i] || "—"); cell(tr, "type", typeLabel(C.type[i]) || "—");
-      cell(tr, "status", C.status[i] || "—"); cell(tr, "published", C.published[i] || "—");
+      cell(tr, "status", statusLabel(C.status[i]) || "—"); cell(tr, "published", C.published[i] || "—");
       cell(tr, "n_lots", num(C.n_lots[i], 0), "nr"); cell(tr, "sum_estimate", estimate(i), "nr"); cell(tr, "n_lots_one_valid_bid", num(C.n_lots_one_valid_bid[i], 0), "nr");
       body.appendChild(tr);
     });

@@ -9,6 +9,10 @@ Rules (see CLAUDE.md): <= 1 request per 1.5-2 s, User-Agent with contact, expone
 backoff on errors, stop on repeated errors or on 403/429. HTTP 404 is normal: the
 site has big gaps in the tid sequence, so it is recorded and not retried.
 
+Language versions (``--lang hy|ru``): the same page under /hy/ or /ru/, saved in its own store (default
+``data/raw-<lang>``). Only tids that answered HTTP 200 in the English index are requested (no 404 numbers), at
+the same pace with the same slow-site governor. Those pages are used only for titles, buyers and participant names.
+
 Output in ``out_dir`` (git-ignored ``data/raw/``):
   <tid>.html.gz   body of every 200 response
   _index.jsonl    one line per processed tid: tid, http status, final url, bytes, fetched_at
@@ -32,6 +36,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 URL_TEMPLATE = "https://eauction.armeps.am/en/public/tender_details/by_title/1/tid/{tid}/"
+LANGS = ("hy", "ru")  # language versions besides the English one
+RECENT_FIRST_FROM = 33000  # like DEFAULT_SEGMENTS: recent tids first, they matter most
 USER_AGENT = "armenia-procurement-watch/0.1 (research; https://github.com/SntGeorge)"
 MIN_DELAY = 1.5  # seconds between requests, enforced by the CLI
 MAX_RETRIES = 4  # per tid, for network errors and 5xx
@@ -72,6 +78,24 @@ def load_index(out_dir: Path) -> dict[int, dict]:
                 done[row["tid"]] = row
     return done
 
+
+
+def lang_url_template(lang: str, template: str = URL_TEMPLATE) -> str:
+    """The same page address in another language: /en/ -> /hy/ or /ru/."""
+    if lang not in LANGS:
+        raise ValueError(f"lang must be one of {LANGS}, got {lang!r}")
+    if "/en/" not in template:
+        raise ValueError("the URL template has no /en/ part to replace")
+    return template.replace("/en/", f"/{lang}/")
+
+
+def english_200_tids(en_dir: str | Path, start: int | None = None, end: int | None = None) -> list[int]:
+    """Tids that answered HTTP 200 in the English index (404 gaps are never requested again in another language).
+
+    Recent tids first (>= RECENT_FIRST_FROM), then the older ones; each group ascending."""
+    tids = [t for t, row in load_index(Path(en_dir)).items()
+            if row.get("status") == 200 and (start is None or t >= start) and (end is None or t <= end)]
+    return sorted(tids, key=lambda t: (t < RECENT_FIRST_FROM, t))
 
 
 STATUS_LOG = "_status_log.jsonl"
@@ -580,7 +604,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--full", action="store_true", help="whole history in ordered segments (resumable, see DEFAULT_SEGMENTS)")
     p.add_argument("--budget-minutes", type=float, help="stop cleanly after this long (for CI jobs); progress is kept")
     p.add_argument("--update", action="store_true", help="daily mode: new tids + re-check tenders that can still change")
-    p.add_argument("--out", default="data/raw")
+    p.add_argument("--out", default=None, help="raw store (default data/raw, or data/raw-<lang> with --lang)")
+    p.add_argument("--lang", choices=LANGS, help="collect the hy/ru version of the tids that are HTTP 200 in the English index (--en-raw); "
+                   "--start/--end optionally narrow the range")
+    p.add_argument("--en-raw", default="data/raw", help="English store whose _index.jsonl lists the tids for --lang")
     p.add_argument("--delay", type=float, default=1.5,
                    help=f"global seconds between request STARTS, all workers together (min {MIN_DELAY})")
     p.add_argument("--probe", type=int, nargs="+", metavar="TID", help="only request these tids, save nothing; exit 4 if none is HTTP 200")
@@ -591,9 +618,15 @@ def main(argv: list[str] | None = None) -> int:
         p.error(f"--delay must be >= {MIN_DELAY} (polite scraping rule)")
     if not 1 <= args.workers <= 4:
         p.error("--workers must be between 1 and 4")
+    if args.lang and (args.update or args.full or args.probe):
+        p.error("--lang cannot be combined with --update, --full or --probe")
+    if args.out is None:
+        args.out = f"data/raw-{args.lang}" if args.lang else "data/raw"
+    if args.lang and Path(args.out).resolve() == Path(args.en_raw).resolve():
+        p.error("--out must not be the English store")
     if args.probe:
         return EXIT_OK if probe(args.probe, args.url_template, args.delay) else EXIT_PROBE_FAILED
-    if not (args.update or args.full) and (args.start is None or args.end is None):
+    if not (args.update or args.full or args.lang) and (args.start is None or args.end is None):
         p.error("give --start and --end, or --update, or --full")
     common = dict(delay=args.delay, workers=args.workers, url_template=args.url_template)
     if args.budget_minutes is not None:
@@ -601,7 +634,19 @@ def main(argv: list[str] | None = None) -> int:
     summary_path = Path(args.out) / "_run.json"
     started = time.monotonic()
     try:
-        if args.full:
+        if args.lang:
+            try:
+                template = lang_url_template(args.lang, args.url_template)
+            except ValueError as e:
+                p.error(str(e))
+            tids = english_200_tids(args.en_raw, args.start, args.end)
+            if not tids:
+                p.error(f"no HTTP 200 tids in {args.en_raw}/_index.jsonl for this range: collect the English pages first")
+            print(f"--lang {args.lang}: {len(tids)} tids with an English page, store {args.out}")
+            counters = collect_tids(tids, args.out, **{**common, "url_template": template})
+            summary = {"mode": f"lang-{args.lang}", "finished": not counters["budget_reached"] and not counters["failed"],
+                       "budget_reached": bool(counters["budget_reached"]), "counters": counters}
+        elif args.full:
             result = run_full(args.out, **common)
             counters = result
             summary = {"mode": "full", **result}

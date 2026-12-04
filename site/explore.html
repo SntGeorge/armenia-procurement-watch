@@ -25,24 +25,26 @@
 
 <main class="wide">
 <p class="warn" id="no-data" hidden data-i18n="x.no_data">The explorer data is not part of this copy of the site: it is built when the page is published.</p>
+<p class="note" id="names-note" data-i18n="x.names_note">Tender titles, buyers and participant names are taken from the English version of the portal; the Armenian and Russian versions will be added.</p>
 <section class="controls" aria-label="Filters">
   <label class="f-search"><span data-i18n="x.search">Search</span><input type="search" id="q" autocomplete="off" data-i18n-placeholder="x.search.ph" placeholder="Buyer, title or code"></label>
   <label><span data-i18n="x.year">Year</span><select id="f-year"></select></label>
-  <label><span data-i18n="x.type">Type</span><select id="f-type"></select></label>
+  <label><span data-i18n="x.type">Procurement Type</span><select id="f-type"></select></label>
   <label><span data-i18n="x.status">Status</span><select id="f-status"></select></label>
   <label class="f-sort"><span data-i18n="x.sort">Sort by</span><span class="sortrow"><select id="f-sort"></select><button type="button" id="f-dir" aria-label="Sort direction">↓</button></span></label>
 </section>
+<p class="note" id="status-note" data-i18n="x.status.note">By default only completed tenders are shown (status Finished and Award). Choose another status, or “All statuses”, to see the rest.</p>
 <p class="note" id="count" role="status" aria-live="polite"></p>
 <table class="ex" id="ex">
   <thead><tr>
     <th data-col="code"><button type="button" data-sort="code" data-i18n="x.th.code">Code</button></th>
     <th data-col="title"><button type="button" data-sort="title" data-i18n="x.th.title">Title</button></th>
-    <th data-col="buyer"><button type="button" data-sort="buyer" data-i18n="x.th.buyer">Buyer</button></th>
-    <th data-col="type"><button type="button" data-sort="type" data-i18n="x.th.type">Type</button></th>
+    <th data-col="buyer"><button type="button" data-sort="buyer" data-i18n="x.th.buyer">Procurer</button></th>
+    <th data-col="type"><button type="button" data-sort="type" data-i18n="x.th.type">Procurement Type</button></th>
     <th data-col="status"><button type="button" data-sort="status" data-i18n="x.th.status">Status</button></th>
-    <th data-col="published"><button type="button" data-sort="published" data-i18n="x.th.published">Published</button></th>
+    <th data-col="published"><button type="button" data-sort="published" data-i18n="x.th.published">Publish time</button></th>
     <th data-col="n_lots" class="nr"><button type="button" data-sort="n_lots" data-i18n="x.th.n_lots">Lots</button></th>
-    <th data-col="sum_estimate" class="nr"><button type="button" data-sort="sum_estimate" data-i18n="x.th.sum_estimate">Estimate</button></th>
+    <th data-col="sum_estimate" class="nr"><button type="button" data-sort="sum_estimate" data-i18n="x.th.sum_estimate">Estimated price</button></th>
     <th data-col="n_lots_one_valid_bid" class="nr"><button type="button" data-sort="n_lots_one_valid_bid" data-i18n="x.th.n_lots_one_valid_bid">Lots with one valid bid</button></th>
   </tr></thead>
   <tbody></tbody>

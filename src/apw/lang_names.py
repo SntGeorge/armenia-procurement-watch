@@ -1,0 +1,122 @@
+"""Names from the Armenian and Russian versions of a tender page: tender title, buyer, participant names. Nothing else.
+
+The English page stays the source of every number, date and status (``apw.parse``). A /hy/ or /ru/ page of the same tid
+is read here only for the three kinds of text that the English version gives in Latin letters or not at all.
+
+Locating things without trusting the page language:
+- header fields (code, title, buyer) are matched by the portal's own labels in that language, and by their position in the
+  header block (the portal lists Code, Title, Buyer, Procurement type, Status in this order in every language) if a label is unknown;
+- participants are the 11-cell bid rows, found in every table (the section headings are translated, so they are not used);
+  the supplier id from the ``bo_details`` link is the same in every language, so it joins a name to the English bid.
+
+Individual entrepreneurs are private persons: ``is_individual_entrepreneur`` uses the same markers as the English parser
+(plus the Russian "И/П" and the Armenian variants), and ``mask_names`` replaces their name and drops their supplier id before
+anything is published. Companies are unchanged.
+"""
+from __future__ import annotations
+
+import gzip
+import re
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+from selectolax.lexbor import LexborHTMLParser
+
+from apw.parse import _BID_CELLS, _ID, _INDIVIDUAL, MASKED_NAME, _direct_rows, _children, _text
+
+# the portal's labels, as seen on tid 37603 in each language
+LABELS = {
+    "hy": {"code": "Ծածկագիր", "title": "Վերնագիր", "buyer": "Գնորդ"},
+    "ru": {"code": "Код", "title": "Название", "buyer": "Покупатель"},
+}
+_POSITION = {"code": 0, "title": 1, "buyer": 2}   # fallback: order of the header block
+
+
+class Participant(BaseModel):
+    lot_no: int
+    place: int | None = None
+    supplier_id: int | None = None   # the same number in every language: the join key to the English bid
+    name: str
+    is_individual_entrepreneur: bool = False
+
+
+class LangNames(BaseModel):
+    tid: int | None = None
+    lang: str
+    code: str | None = None
+    title: str | None = None
+    buyer: str | None = None
+    participants: list[Participant] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+def _header(tree: LexborHTMLParser, lang: str, out: LangNames) -> None:
+    blocks = []
+    for block in tree.css("div.de_g, div.fe_g"):
+        k, v = block.css_first(".de_t, .fe_t"), block.css_first(".de_v, .fe_v")
+        if k is not None and v is not None:
+            blocks.append((_text(k), _text(v) or None))
+    by_label = {k: v for k, v in reversed(blocks)}
+    for field, label in LABELS[lang].items():
+        value = by_label.get(label)
+        if value is None and len(blocks) > _POSITION[field]:
+            value = blocks[_POSITION[field]][1]
+            out.warnings.append(f"label {label!r} not found, {field} taken by position")
+        setattr(out, field, value)
+
+
+def _participants(tree: LexborHTMLParser, out: LangNames) -> None:
+    seen = set()
+    for table in tree.css("table"):
+        for row in _direct_rows(table):
+            cells = _children(row, {"td", "th"})
+            if len(cells) != _BID_CELLS:
+                continue
+            first = _text(cells[0])
+            if not first.isdigit():
+                continue
+            link = cells[2].css_first("a[href*='bo_details']")
+            name = _text(link) if link is not None else _text(cells[2])
+            if not name:
+                continue
+            m = _ID.search(link.attributes.get("href") or "") if link is not None else None
+            place = _text(cells[1])
+            key = (int(first), place, name)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.participants.append(Participant(
+                lot_no=int(first), place=int(place) if place.isdigit() else None,
+                supplier_id=int(m.group(1)) if m else None, name=name,
+                is_individual_entrepreneur=bool(_INDIVIDUAL.search(name))))
+
+
+def parse_names_html(html: str, lang: str, *, tid: int | None = None) -> LangNames:
+    if lang not in LABELS:
+        raise ValueError(f"lang must be one of {sorted(LABELS)}, got {lang!r}")
+    tree = LexborHTMLParser(html)
+    out = LangNames(tid=tid, lang=lang)
+    _header(tree, lang, out)
+    _participants(tree, out)
+    if out.title is None and out.buyer is None:
+        out.warnings.append("neither title nor buyer found")
+    return out
+
+
+_TID = re.compile(r"^(?:tid_)?(\d+)")
+
+
+def parse_names_file(path: str | Path, lang: str) -> LangNames:
+    path = Path(path)
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8", errors="replace") as fh:  # type: ignore[operator]
+        html = fh.read()
+    m = _TID.match(path.name)
+    return parse_names_html(html, lang, tid=int(m.group(1)) if m else None)
+
+
+def mask_names(names: LangNames) -> LangNames:
+    """The copy for PUBLISHED output: individual entrepreneurs lose their name and supplier id."""
+    return names.model_copy(update={"participants": [
+        p.model_copy(update={"name": MASKED_NAME, "supplier_id": None}) if p.is_individual_entrepreneur else p
+        for p in names.participants]})
