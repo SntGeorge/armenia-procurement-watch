@@ -1,7 +1,7 @@
 // Armenia Procurement Watch: no frameworks, no build. Texts live in i18n/<lang>.json, numbers in data/*.json; charts are drawn as SVG.
 (function () {
   "use strict";
-  var FILES = ["summary", "by_year", "by_type", "price_drop", "implausible", "completeness"];
+  var FILES = ["summary", "by_year", "by_type", "price_drop", "implausible", "completeness", "release"];
   var LANGS = ["en", "hy", "ru"];
   var LOCALE = { en: "en-US", hy: "hy-AM", ru: "ru-RU" };
   var COL = { single: "#b5472f", elim: "#e0a458", comp: "#2f6f8f" };
@@ -26,11 +26,18 @@
     for (var i = 1; v != null && i < p.length; i++) { v = v[p[i]]; }
     return v;
   }
+  // plural word for a number: strings "plural.<base>.<category>", category from Intl.PluralRules (ru: one/few/many, hy and en: one/other)
+  function plural(base, n) {
+    var cat = new Intl.PluralRules(LOCALE[state.lang]).select(Number(n)), s = state.strings;
+    var w = s["plural." + base + "." + cat];
+    return w != null ? w : (s["plural." + base + ".other"] || "");
+  }
   function fill(str, params) {
-    return str.replace(/\{([^}|]+)(?:\|(\w+))?\}/g, function (m, path, f) {
+    return str.replace(/\{([^}|]+)(?:\|([\w:]+))?\}/g, function (m, path, f) {
       var v = lookup(path, params);
       if (v == null) { return m; }
-      return f ? FMT[f](v) : String(v);
+      if (!f) { return String(v); }
+      return f.indexOf("plural:") === 0 ? plural(f.slice(7), v) : FMT[f](v);
     });
   }
   function t(key, params) { var s = state.strings[key]; return s == null ? key : fill(s, params); }
@@ -82,15 +89,15 @@
       s.appendChild(el("text", { x: x + bw / 2, y: yb - h1 - h2 - 5, "text-anchor": "middle", "font-size": 12, "font-weight": 600 }, nf(r.one_valid_bid_pct, 1) + "%"));
       var star = d.possibly_incomplete_years.indexOf(r.year) >= 0 ? "*" : "";
       s.appendChild(el("text", { x: x + bw / 2, y: yb + 17, "text-anchor": "middle", "font-size": 13 }, r.year + star));
-      s.appendChild(el("text", { x: x + bw / 2, y: yb + 33, "text-anchor": "middle", "font-size": 10.5, "class": "muted" }, narrow ? nf(r.lots, 0) : t("chart.lots", { n: nf(r.lots, 0) })));
+      s.appendChild(el("text", { x: x + bw / 2, y: yb + 33, "text-anchor": "middle", "font-size": 10.5, "class": "muted" }, narrow ? nf(r.lots, 0) : t("chart.lots", { n: r.lots })));
     });
     box.appendChild(s);
     var inc = d.possibly_incomplete_years;
     document.getElementById("note-year-incomplete").textContent = inc.length ? t("s1.incomplete", { years: inc.join(", ") }) : "";
     var hid = d.not_shown_too_few_lots;
     document.getElementById("note-year").textContent = hid.length ? t("s1.hidden", {
-      min: nf(d.min_lots_per_row, 0), years: hid.map(function (r) { return r.year; }).join(", "),
-      lots: nf(hid.reduce(function (a, r) { return a + r.lots; }, 0), 0) }) : "";
+      min: d.min_lots_per_row, years: hid.map(function (r) { return r.year; }).join(", "),
+      lots: hid.reduce(function (a, r) { return a + r.lots; }, 0) }) : "";
   }
 
   // horizontal stacked bars by type: label above the bar, so long names never collide
@@ -102,7 +109,7 @@
     rows.forEach(function (r, i) {
       var y = T + i * rowH, w1 = r.single_bid_pct / max * pw, w2 = r.eliminated_to_one_pct / max * pw;
       s.appendChild(el("text", { x: L, y: y + 14, "font-size": 14, "font-weight": 600 }, t("type." + r.type)));
-      s.appendChild(el("text", { x: W - 4, y: y + 14, "text-anchor": "end", "font-size": 11, "class": "muted" }, t("chart.lots", { n: nf(r.lots, 0) })));
+      s.appendChild(el("text", { x: W - 4, y: y + 14, "text-anchor": "end", "font-size": 11, "class": "muted" }, t("chart.lots", { n: r.lots })));
       s.appendChild(el("rect", { x: L, y: y + 22, width: w1, height: 30, fill: COL.single }));
       s.appendChild(el("rect", { x: L + w1, y: y + 22, width: w2, height: 30, fill: COL.elim }));
       s.appendChild(el("text", { x: L + 6, y: y + 42, "font-size": 12, style: "fill:#fff" }, nf(r.single_bid_pct, 1)));
@@ -173,7 +180,10 @@
     var meta = document.querySelector('meta[name="description"]'); if (meta) { meta.setAttribute("content", t("meta.description")); }
     document.getElementById("langs").setAttribute("aria-label", t("ui.language"));
     Array.prototype.forEach.call(document.querySelectorAll("#langs button"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-lang") === state.lang)); });
-    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n]"), function (n) { n.innerHTML = t(n.getAttribute("data-i18n")); });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n]"), function (n) { 
+      var soon = n.getAttribute("data-i18n-soon"), rel = state.data.release;   // release not published yet: "coming soon" instead of a dead link
+      n.innerHTML = t(soon && !(rel && rel.published) ? soon : n.getAttribute("data-i18n"));
+    });
     Array.prototype.forEach.call(document.querySelectorAll("[data-i18n-aria]"), function (n) { n.setAttribute("aria-label", t(n.getAttribute("data-i18n-aria"))); });
     Array.prototype.forEach.call(document.querySelectorAll("[data-t]"), function (n) { n.textContent = fill(n.getAttribute("data-t")); });
     document.getElementById("mt-note").hidden = !(state.lang === "hy" && state.config.hy_machine_translation_note);

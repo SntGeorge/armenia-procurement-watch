@@ -9,7 +9,13 @@ import pytest
 
 SITE = Path(__file__).resolve().parents[1] / "site"
 LANGS = ("en", "hy", "ru")
-PLACEHOLDER = re.compile(r"\{([^}|]+)(?:\|\w+)?\}")
+PLACEHOLDER = re.compile(r"\{([^}|]+)(?:\|([\w:]+))?\}")
+# Intl.PluralRules categories the page can ask for, per language (counted nouns: ru has one/few/many, en and hy one/other)
+CATEGORIES = {"en": {"one", "other"}, "hy": {"one", "other"}, "ru": {"one", "few", "many", "other"}}
+
+
+def plain(d: dict) -> dict:
+    return {k: v for k, v in d.items() if not k.startswith("plural.")}
 
 
 def load(lang: str) -> dict:
@@ -17,18 +23,43 @@ def load(lang: str) -> dict:
 
 
 def test_same_key_set_in_all_languages():
-    en = set(load("en"))
+    en = set(plain(load("en")))
     for lang in LANGS[1:]:
-        other = set(load(lang))
+        other = set(plain(load(lang)))
         assert en == other, f"{lang}: missing {sorted(en - other)}, extra {sorted(other - en)}"
+
+
+def test_plural_forms_complete_in_every_language():
+    bases = {lang: {k.split(".")[1] for k in load(lang) if k.startswith("plural.")} for lang in LANGS}
+    assert bases["en"] and bases["en"] == bases["ru"] == bases["hy"], bases
+    for lang in LANGS:
+        d = load(lang)
+        for base in bases[lang]:
+            have = {k.split(".")[2] for k in d if k.startswith(f"plural.{base}.")}
+            assert have == CATEGORIES[lang], f"{lang}: plural.{base} has {sorted(have)}, needs {sorted(CATEGORIES[lang])}"
+
+
+def test_plural_placeholders_point_to_existing_forms():
+    for lang in LANGS:
+        d = load(lang)
+        for k, v in d.items():
+            for _, f in PLACEHOLDER.findall(v):
+                if f.startswith("plural:"):
+                    assert f"plural.{f[7:]}.other" in d, f"{lang}:{k} uses unknown {f}"
+
+
+def test_russian_says_admitted_application_not_valid_bid():
+    text = " ".join(load("ru").values()).lower()
+    assert "валидн" not in text and "допущенн" in text
 
 
 def test_same_placeholders_in_all_languages():
     en = load("en")
     for lang in LANGS[1:]:
         d = load(lang)
-        for k, v in en.items():
-            assert sorted(PLACEHOLDER.findall(v)) == sorted(PLACEHOLDER.findall(d[k])), f"{lang}:{k}"
+        for k, v in plain(en).items():
+            # the same data paths and parameters in every language (a plural word may repeat a path, hence sets)
+            assert {p for p, _ in PLACEHOLDER.findall(v)} == {p for p, _ in PLACEHOLDER.findall(d[k])}, f"{lang}:{k}"
 
 
 def test_no_empty_strings():
@@ -38,7 +69,7 @@ def test_no_empty_strings():
 
 def test_every_key_used_in_html_exists():
     html = (SITE / "index.html").read_text(encoding="utf-8")
-    used = set(re.findall(r'data-i18n(?:-aria)?="([^"]+)"', html))
+    used = set(re.findall(r'data-i18n(?:-aria|-soon)?="([^"]+)"', html))
     assert used and used <= set(load("en")), sorted(used - set(load("en")))
 
 

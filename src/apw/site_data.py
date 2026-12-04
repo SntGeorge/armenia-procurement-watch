@@ -25,6 +25,7 @@ DROP_BINS = ("0-1", "1-5", "5-10", "10-20", "20-30", "30-50", "50+")   # ids; th
 MIN_TENDERS_PER_YEAR = 100       # implausible-bid shares by year: smaller years are not shown
 INCOMPLETE_RATIO = 0.6           # a year with fewer than 60% of the next year's tenders is marked "may be incomplete"
 FILES = ("summary.json", "by_year.json", "by_type.json", "price_drop.json", "implausible.json", "completeness.json")
+RELEASE_FILE = "release.json"   # written by apw.release_status, not by build()
 
 
 def _pct(n: int, d: int) -> float | None:
@@ -160,6 +161,8 @@ def build(processed_dir: str | Path, out_dir: str | Path = "site/data", synonyms
     out.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
         (out / name).write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if not (out / RELEASE_FILE).exists():   # apw.release_status fills this in; until then the page says "coming soon"
+        (out / RELEASE_FILE).write_text(json.dumps({"tag": "data-v1", "published": False, "checked_on": None, "answered": False}, indent=1) + "\n", encoding="utf-8")
     return files
 
 
@@ -187,6 +190,12 @@ def check(data_dir: str | Path) -> list[str]:
         except (OSError, ValueError) as e:
             problems.append(f"{f}: {e}")
     try:
+        rel = json.loads((Path(data_dir) / RELEASE_FILE).read_text(encoding="utf-8"))
+        if not isinstance(rel.get("published"), bool) or not rel.get("tag"):
+            problems.append(f"{RELEASE_FILE}: needs a boolean 'published' and a 'tag'")
+    except (OSError, ValueError) as e:
+        problems.append(f"{RELEASE_FILE}: {e}")
+    try:
         if not json.loads((Path(data_dir) / "summary.json").read_text(encoding="utf-8"))["headline"]["lots"] > 0:
             problems.append("summary.json: no lots")
     except (OSError, ValueError, KeyError, TypeError) as e:
@@ -203,7 +212,11 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= len(args) <= 2:
         print("usage: python -m apw.site_data <processed dir> [<out dir, default site/data>]   |   python -m apw.site_data --check <data dir>")
         return 2
-    files = build(args[0], args[1] if len(args) > 1 else "site/data")
+    out = args[1] if len(args) > 1 else "site/data"
+    files = build(args[0], out)
+    if (Path(out).parent / "index.html").exists():
+        from apw import site_static
+        site_static.write(Path(out).parent)   # keep the English fallback text in index.html in step with the numbers
     h = files["summary.json"]["headline"]
     print(f"{h['one_valid_bid_pct']}% of {h['lots']} lots with one valid bid -> {args[1] if len(args) > 1 else 'site/data'}/ ({', '.join(FILES)})")
     return 0

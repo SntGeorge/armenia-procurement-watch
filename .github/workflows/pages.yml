@@ -44,11 +44,15 @@ jobs:
             echo "::notice::No complete raw store - the page keeps the committed site/data."
             echo "ok=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Is the data-v1 release published? (the page shows "coming soon" until it is)
+        run: python -m apw.release_status
       - name: Build tables and site data
         if: steps.restore.outputs.ok == 'true'
         run: |
           python -m apw.build data/raw data/processed
           python -m apw.site_data data/processed site/data
+      - name: English fallback text and release link in index.html
+        run: python -m apw.site_static site
       - name: Check that the JSON has no names
         run: python -m apw.site_data --check site/data
       - uses: actions/configure-pages@v5

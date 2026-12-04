@@ -12,7 +12,7 @@
  "s1.h": "1. Over the years",
  "s1.p": "Share of lots with one valid bid, by the year the tender was published. Years with very few lots are left out (see the method note).",
  "s1.aria": "Stacked bars by year: single bid and all but one rejected",
- "s1.hidden": "Not shown (fewer than {min} lots each): {years}, {lots} lots in total. For these years the saved pages hold almost no bids.",
+ "s1.hidden": "Not shown (fewer than {min|int} lots each): {years}, {lots|int} {lots|plural:lots} in total. For these years the saved pages hold almost no bids.",
  "s1.incomplete": "* {years}: the data for this year may be incomplete. The portal shows about half as many tenders for {years} as for the next year, and almost none with results before it. We cannot tell whether that is a smaller market, old tenders removed from the portal, or old pages we cannot read, so read this bar with caution.",
  "s2.h": "2. By type of purchase",
  "s2.p": "Goods are by far the most common. Works and services draw more bidders.",
@@ -66,7 +66,7 @@
  "chart.elim": "All but one rejected",
  "chart.one_bid": "Lots with one valid bid",
  "chart.competitive": "Lots with 2+ valid bids",
- "chart.lots": "{n} lots",
+ "chart.lots": "{n|int} {n|plural:lots}",
  "chart.tenders_with": "tenders with an implausible bid",
  "type.Goods": "Goods",
  "type.Services": "Services",
@@ -74,5 +74,12 @@
  "s4.stat1.n": "{implausible.tenders.pct|pct1}",
  "s4.stat1.t": "of finished tenders have at least one implausible bid ({implausible.tenders.with_implausible_bid|int} of {implausible.tenders.awarded|int}); {implausible.lots.pct|pct1} of lots with bids.",
  "s4.stat2.n": "{implausible.concentration.firms_for_50pct_of_bids|int}",
- "s4.stat2.t": "companies place half of all implausible bids; {implausible.concentration.firms_for_90pct_of_bids|int} companies place 90% of them (of {implausible.concentration.companies|int} companies that placed any)."
+ "s4.stat2.t": "{implausible.concentration.firms_for_50pct_of_bids|plural:companies} {implausible.concentration.firms_for_50pct_of_bids|plural:place} half of all implausible bids; {implausible.concentration.firms_for_90pct_of_bids|int} {implausible.concentration.firms_for_90pct_of_bids|plural:companies} {implausible.concentration.firms_for_90pct_of_bids|plural:place} 90% of them (of {implausible.concentration.companies|int} {implausible.concentration.companies|plural:companies} that placed any).",
+ "plural.lots.one": "lot",
+ "plural.lots.other": "lots",
+ "plural.companies.one": "company",
+ "plural.companies.other": "companies",
+ "plural.place.one": "places",
+ "plural.place.other": "place",
+ "d.p1_soon": "Tables of tenders, lots and bids (CSV and Parquet, licence CC BY 4.0) are <strong>coming soon</strong>: the data-v1 release is not published yet. The code that builds every number on this page is in the <a href=\"https://github.com/SntGeorge/armenia-procurement-watch\">repository</a>."
 }

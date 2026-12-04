@@ -22,13 +22,15 @@ python -m apw.build data/raw data/processed                # raw pages -> Parque
 python -m apw.flags_sql data/processed reports/flags       # the same flags in SQL (DuckDB), identical output
 python -m apw.site_data data/processed site/data           # JSON for the web page in site/ (aggregates only, no names)
 python -m apw.implausible_profile data/processed reports/implausible_profile   # LOCAL ONLY: firms with implausible bids (has names, git-ignored)
+python -m apw.release_status                              # is the data-v1 release published? -> site/data/release.json (the page says "coming soon" until it is)
+python -m apw.site_static                                  # English fallback text in site/index.html (also done by apw.site_data)
 python -m apw.release data/processed release/data-v1 data-v1   # CSV.gz + Parquet + README + SHA256SUMS; prints the `gh release create` command
 python -m http.server -d site 8000                         # preview the page (languages: ?lang=en|hy|ru)
 ```
 
 Web page (`site/`, no build): texts are in `site/i18n/{en,hy,ru}.json` (a test keeps the key sets identical), the switcher remembers the choice in `?lang=` and localStorage.
 The Armenian text is a machine translation: the page shows a "under review" note until `hy_machine_translation_note` is set to `false` in `site/config.json`.
-Terms: "risk indicator" = ռիսկի ցուցիչ / индикатор риска. The data release (`data-v1`) holds tenders, lots and bids only, with individual entrepreneurs masked and no flag columns; licence CC BY 4.0.
+Index.html already contains the English text (pre-rendered from `en.json`, so the page is readable before or without JavaScript); `app.js` swaps in the chosen language. Counted nouns use `plural.<word>.<category>` strings and `Intl.PluralRules` (ru: 1 компания / 2–4 компании / 5+ компаний). Terms: "risk indicator" = ռիսկի ցուցիչ / индикатор риска. The data release (`data-v1`) holds tenders, lots and bids only, with individual entrepreneurs masked and no flag columns; licence CC BY 4.0.
 
 Crawling, storage and automation (Mac agents, GitHub Actions, store merge): `docs/operations.md`.
 

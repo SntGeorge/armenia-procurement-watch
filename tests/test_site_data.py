@@ -26,7 +26,7 @@ def load(d, name):
 
 
 def test_all_files_written_and_numbers_equal_the_flags_summary(fixture_processed, out):
-    assert sorted(p.name for p in out.glob("*.json")) == sorted(site_data.FILES)
+    assert sorted(p.name for p in out.glob("*.json")) == sorted(site_data.FILES + (site_data.RELEASE_FILE,))
     s = load(out, "summary.json")
     ref = flags_sql.analyse(fixture_processed[0], SYN, load_config(None))["groups"]["awarded"]
     assert s["generated_on"] == "2026-12-04"

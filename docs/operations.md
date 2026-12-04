@@ -44,3 +44,5 @@ Before the first deploy set Settings -> Pages -> Source = "GitHub Actions". To l
 - Page texts: `site/i18n/{en,hy,ru}.json`; `pytest tests/test_i18n.py` keeps keys and placeholders identical. Remove the "machine translation" note of the Armenian page by setting `hy_machine_translation_note` to `false` in `site/config.json`.
 - Pages needs Settings > Pages > Source = "GitHub Actions" (workflow `pages.yml`, runs after `daily`).
 - Data release: `python -m apw.release data/processed release/data-v1 data-v1` builds CSV.gz + Parquet + README + SHA256SUMS (it refuses to run if a flag column is present or an individual entrepreneur is not masked) and prints the `gh release create` command.
+- After publishing the release, re-run the `pages` workflow by hand (Actions > pages > Run workflow): `apw.release_status` asks GitHub whether `data-v1` exists and the "coming soon" text becomes the link. A failed check keeps the previous answer; without one the page says "coming soon".
+- `python -m apw.site_static --check site` fails if `index.html` is out of step with `en.json` and `site/data` (a test does the same).
