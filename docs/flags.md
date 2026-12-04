@@ -81,18 +81,21 @@ The summary prints the thresholds it was computed with. Changing a threshold cha
 ## 7. Short bidding window (`short_submission`)
 - **Formula:** days between `publish_time` and `bid_end_time` (site-local times) of an awarded tender; flagged when below `short_submission.min_days`
   (default 7.5). Tenders with both times only. Windows below `floor_days` (6.99) are counted separately as a data check.
-- **Threshold choice (snapshot of 2026-12-03, 15,299 awarded tenders with both times):** the window has a practical floor of about 7 days:
-  the 1st-5th percentile is 7.0-7.04 days and the median 10.8. Of the tenders, 1,264 sit between 6.99 and 7.5 days (the usual minimum), 838 between 7.5 and 8,
-  552 between 8 and 10, and only 3 are below 6.99 (data errors). So 7.5 marks "the buyer used the minimum"; 8.0 would add another 838 tenders that are barely longer.
+- **Threshold choice (full snapshot of 2026-12-04, 23,950 awarded tenders with both times):** the window has a practical floor of about 7 days.
+  Percentiles 1/5/10/25/50: 7.01 / 7.18 / 9.69 / 10.04 / 10.87 days. 1,264 tenders sit between 6.99 and 7.5 days (the usual minimum), 838 between 7.5 and 8,
+  576 between 8 and 10, and 3 are below 6.99 (data errors). So 7.5 marks "the buyer used the minimum"; 8.0 would add 838 tenders that are barely longer.
   Whether the floor is a legal minimum is not confirmed (the law is not checked here).
-- **Caveat:** the flag alone says little (about 8% of tenders). The signal is the share per buyer: buyers with at least `buyer_min_tenders` (10) tenders where at least
-  `buyer_min_share` (50%) are short. In this snapshot no buyer does that.
+- **Era effect (checked on all statuses):** short windows (< 7.5 days) exist only in tenders published in 2018-2022 (median 7.7 days before 2022, about 11 from 2023 on;
+  none in 2023, 2025 or 2026, 2 in 2024). The usual explanation would be a change of the rules or of the platform, which is not confirmed here. So the flag marks mostly the old regime;
+  compare buyers within one period and do not read a share over the whole history as a buyer habit.
+- **Caveat:** the flag alone says little (5.3% of tenders). The signal would be the share per buyer: buyers with at least `buyer_min_tenders` (10) tenders where at least
+  `buyer_min_share` (50%) are short. In this snapshot no buyer does that (223 evaluated).
 - Lists of flagged tenders and buyers are private files (`flags_short_submission*.csv`, git-ignored).
 
 ## Two implementations
 `python -m apw.flags` (Python, reads raw pages) and `python -m apw.flags_sql` (DuckDB over `data/processed/*.parquet`) use the same formulas and
 thresholds from `config/flags.json` and give identical summaries; `tests/test_flags_sql.py` checks this on the fixtures with the default and with lowered thresholds,
-and it was checked on the full snapshot (24,080 tenders, 0 differences). Threshold comparisons are exact (DECIMAL, no floats).
+and it was checked on the full snapshot (24,080 tenders in the 2026-12-03 merge; on the 2026-12-04 merge the two summaries are byte-identical). Threshold comparisons are exact (DECIMAL, no floats).
 
 ## Method notes and links
 The definitions follow the ideas of the OCP Red Flags guide ([Red Flags for Integrity](https://www.open-contracting.org/resources/red-flags-for-integrity-giving-green-light-to-open-data-solutions/)
@@ -107,4 +110,4 @@ Even locally, individual entrepreneurs get no supplier id and there are no suppl
 
 ## Not done yet (next batches)
 Failed + relaunched (candidates are already listed in `reports/*_relaunch.csv`), Cardinal on OCDS, a manual check of the top-10 lots/pairs per flag
-and false-positive notes. Thresholds are first guesses on a partial snapshot (about three quarters of the tenders); re-check them after the full crawl.
+and false-positive notes. Thresholds are first guesses; re-check them with the buyer and period split.

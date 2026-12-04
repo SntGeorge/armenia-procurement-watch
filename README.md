@@ -45,10 +45,10 @@ Flags: single bid, all but one eliminated (both on real bids: bids >= 10x the es
 one real bidder with no price drop, small price drop (winner < 1% below the estimate with >= 3 valid bids), repeat winner per buyer and co-bidding pairs. Thresholds are in `config/flags.json`. Files with buyer or supplier names stay local (git-ignored).
 Definitions, thresholds and caveats: `docs/flags.md`. A flag is a risk indicator, not proof. Current numbers: `reports/flags_summary.md` (generated; second-batch section at the end).
 
-## Pilot findings (generated)
+## Findings (generated)
 
 <!-- pilot-findings:start -->
-1. **Coverage.** Pilot crawl of 1000 consecutive tids: 936 had a tender page, 64 returned 404 (the tid sequence has gaps). 100.0% of pages parsed with no warnings; 936 tenders, 12787 lots, 34666 bids.
-2. **Competition.** In tenders with status group awarded (hypothesis, `docs/statuses.md`), 52.65% of the 8485 lots that have at least one valid (not rejected) bid have exactly one valid bid; 1460 more lots had no valid bid at all. Tenders still in evaluation are reported separately. This is a risk indicator, not proof: a lot can be single-bid for ordinary reasons.
-3. **Very high first bids are common.** 4616 of 34666 bids (13.32%) have a first bid at least 10x the estimate; 3816 of those were rejected. The first bid is placed before the live auction, so the `junk_bid` rule (`docs/flags.md`) looks at the last price instead; junk bids are not counted as participants.
+1. **Coverage.** Crawl of 49700 consecutive tids: 36563 had a tender page, 13137 returned 404 (the tid sequence has gaps). 100.0% of pages parsed with no warnings; 36563 tenders, 304324 lots, 864340 bids.
+2. **Competition.** In tenders with status group awarded (hypothesis, `docs/statuses.md`), 44.82% of the 251576 lots that have at least one valid (not rejected) bid have exactly one valid bid; 39452 more lots had no valid bid at all. Tenders still in evaluation are reported separately. This is a risk indicator, not proof: a lot can be single-bid for ordinary reasons.
+3. **Very high first bids are common.** 166417 of 864340 bids (19.25%) have a first bid at least 10.0x the estimate; 136496 of those were rejected. The first bid is placed before the live auction, so the `junk_bid` rule (`docs/flags.md`) looks at the last price instead; junk bids are not counted as participants.
 <!-- pilot-findings:end -->

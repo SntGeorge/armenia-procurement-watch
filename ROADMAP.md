@@ -66,9 +66,8 @@ and update the ticks + "Notes" at the end of the session.
 - [ ] Log replies in `docs/outreach.md`
 
 ## Notes (update every session)
-- State (2026-12-03): Stage 5 in progress on a partial snapshot (the merged store holds saved pages for about three quarters of the tenders). Collector, store merge, statuses, buyers, outcomes
-  and all flags are written (incl. `short_submission`), processed Parquet tables and SQL flags exist; 163 tests green. Completeness on the 2026-12-03 merge: 24,080 of 31,739 tenders (75.9%), 191,358 of 370,239 lots (51.7%) have a saved page. Crawl details and commands: `docs/operations.md`; flags: `docs/flags.md`; status grouping (to be confirmed): `docs/statuses.md`.
-- Next steps: finish the Mac crawls (1-32999 running; start 33000-49200 with `scripts/mac_crawl.sh start 33000 49200`), `scripts/merge_store.sh --no-upload`, then upload, set `_full_done`, decide where `daily` lives.
-  Then re-run `python -m apw.flags` on the full data, check the top-10 cases per flag, re-tune thresholds, write false-positive notes.
+- State (2026-12-04): Stage 5 in progress on the full store (merged 2026-12-04: tids 1-49700, 36,563 pages, uploaded as the `raw.tar` release asset). Collector, store merge, statuses, buyers, outcomes
+  and all flags are written (incl. `short_submission`), processed Parquet tables and SQL flags exist; 163 tests green. Completeness on the full merge: 36,563 tenders vs 31,739 on the site (+4,824: the statuses Changed, Canceled, Published and Նոր, 4,831 tenders, would explain it, hypothesis, -7); 304,324 lots vs 370,239 (82.2%; the page lists only lots with bids). Crawl details and commands: `docs/operations.md`; flags: `docs/flags.md`; status grouping (to be confirmed): `docs/statuses.md`.
+- Next steps: decide where `daily` lives; check the top-10 cases per flag, re-tune thresholds, write false-positive notes.
 - Privacy: only `*_summary` flag files are committed. `python -m apw.parse` masks individual entrepreneurs in its CSV (name replaced, supplier id empty); `reports/sample/bids.csv` was regenerated that way, but the older version with their names and ids is still in git history.
 - Open questions: procurer has no id link in any sample (buyers keyed by name; `< > FOUNDATION` and `The fund of` need real full names); share of all procurement that goes through e-auctions; OCDS ocid prefix (OCP registration or a local one); data/SOURCES.md.

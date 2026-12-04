@@ -73,6 +73,12 @@ def test_completeness_against_site_totals(tmp_path):
     md = to_markdown(s)
     assert "Completeness against the site totals" in md and "-8" in md
     assert completeness(1, 1, None) is None
+    by = {"Finished": {"tenders": 7, "lots": 9, "distinct_codes": 7}, "Changed": {"tenders": 2, "lots": 0, "distinct_codes": 1},
+          "Canceled": {"tenders": 1, "lots": 0, "distinct_codes": 1}}
+    h = completeness(10, 9, {"tenders": 6, "lots": 9}, by)["hypothesis"]
+    assert (h["tenders_left_out"], h["ours_without_them"], h["difference_vs_site"]) == (3, 7, 1)
+    assert sum(v["tenders"] for v in s["completeness_vs_site"]["by_status"].values()) == 2
+    assert "Our tenders by status" in md and "Hypothesis (not confirmed" in md
     assert analyse(tmp_path, config={})["completeness_vs_site"] is None
     # the real config carries the totals the site shows
     from apw.flags_config import load_config

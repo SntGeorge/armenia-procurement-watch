@@ -91,78 +91,86 @@
   },
   "groups": {
     "awarded": {
-      "tenders": 15299,
-      "lots_with_bids": 184640,
-      "lots_with_valid_bid": 158776,
-      "lots_no_valid_bid": 25864,
-      "lots_only_junk_bids": 4767,
-      "single_bid": 53104,
-      "single_bid_pct": 33.45,
-      "eliminated_to_one": 17809,
-      "eliminated_to_one_pct": 11.22,
-      "single_bid_no_drop": 32588,
-      "single_bid_no_drop_pct": 20.52,
-      "cheaper_rejected": 2509,
-      "cheaper_rejected_pct": 1.58,
-      "exactly_one_valid_pct": 44.66
+      "tenders": 23950,
+      "lots_with_bids": 291028,
+      "lots_with_valid_bid": 251576,
+      "lots_no_valid_bid": 39452,
+      "lots_only_junk_bids": 8278,
+      "single_bid": 85292,
+      "single_bid_pct": 33.9,
+      "eliminated_to_one": 27452,
+      "eliminated_to_one_pct": 10.91,
+      "single_bid_no_drop": 53911,
+      "single_bid_no_drop_pct": 21.43,
+      "cheaper_rejected": 3609,
+      "cheaper_rejected_pct": 1.43,
+      "exactly_one_valid_pct": 44.82
     },
     "evaluation": {
-      "tenders": 28,
-      "lots_with_bids": 221,
-      "lots_with_valid_bid": 183,
-      "lots_no_valid_bid": 38,
-      "lots_only_junk_bids": 25,
-      "single_bid": 68,
-      "single_bid_pct": 37.16,
-      "eliminated_to_one": 8,
-      "eliminated_to_one_pct": 4.37,
-      "single_bid_no_drop": 54,
-      "single_bid_no_drop_pct": 29.51,
+      "tenders": 161,
+      "lots_with_bids": 4157,
+      "lots_with_valid_bid": 3631,
+      "lots_no_valid_bid": 526,
+      "lots_only_junk_bids": 82,
+      "single_bid": 1441,
+      "single_bid_pct": 39.69,
+      "eliminated_to_one": 425,
+      "eliminated_to_one_pct": 11.7,
+      "single_bid_no_drop": 902,
+      "single_bid_no_drop_pct": 24.84,
       "cheaper_rejected": 1,
-      "cheaper_rejected_pct": 0.55,
-      "exactly_one_valid_pct": 41.53
+      "cheaper_rejected_pct": 0.03,
+      "exactly_one_valid_pct": 51.39
     }
   },
   "by_tender_status": {
     "Finished": {
       "group": "awarded",
-      "lots_with_valid_bid": 155638,
-      "single_bid": 52307,
-      "single_bid_pct": 33.6,
-      "eliminated_to_one": 17470,
-      "eliminated_to_one_pct": 11.2
+      "lots_with_valid_bid": 240556,
+      "single_bid": 82058,
+      "single_bid_pct": 34.1,
+      "eliminated_to_one": 25801,
+      "eliminated_to_one_pct": 10.7
     },
     "Award": {
       "group": "awarded",
-      "lots_with_valid_bid": 3138,
-      "single_bid": 797,
-      "single_bid_pct": 25.4,
-      "eliminated_to_one": 339,
-      "eliminated_to_one_pct": 10.8
-    },
-    "Failed": {
-      "group": "failed",
-      "lots_with_valid_bid": 690,
-      "single_bid": 1,
-      "single_bid_pct": 0.1,
-      "eliminated_to_one": 298,
-      "eliminated_to_one_pct": 43.2
+      "lots_with_valid_bid": 11020,
+      "single_bid": 3234,
+      "single_bid_pct": 29.3,
+      "eliminated_to_one": 1651,
+      "eliminated_to_one_pct": 15.0
     },
     "Accept rating": {
       "group": "evaluation",
-      "lots_with_valid_bid": 139,
-      "single_bid": 63,
-      "single_bid_pct": 45.3,
-      "eliminated_to_one": 7,
-      "eliminated_to_one_pct": 5.0
+      "lots_with_valid_bid": 1827,
+      "single_bid": 1007,
+      "single_bid_pct": 55.1,
+      "eliminated_to_one": 170,
+      "eliminated_to_one_pct": 9.3
+    },
+    "Failed": {
+      "group": "failed",
+      "lots_with_valid_bid": 1358,
+      "single_bid": 1,
+      "single_bid_pct": 0.1,
+      "eliminated_to_one": 617,
+      "eliminated_to_one_pct": 45.4
+    },
+    "Before accept correction": {
+      "group": "evaluation",
+      "lots_with_valid_bid": 1287,
+      "single_bid": 325,
+      "single_bid_pct": 25.3,
+      "eliminated_to_one": 159,
+      "eliminated_to_one_pct": 12.4
     },
     "Accept correction rating": {
       "group": "evaluation",
-      "lots_with_valid_bid": 44,
-      "single_bid": 5,
-      "single_bid_pct": 11.4,
-      "eliminated_to_one": 1,
-      "eliminated_to_one_pct": 2.3
+      "lots_with_valid_bid": 517,
+      "single_bid": 109,
+      "single_bid_pct": 21.1,
+      "eliminated_to_one": 96,
+      "eliminated_to_one_pct": 18.6
     },
     "Changed": {
       "group": "superseded",
@@ -174,22 +182,22 @@
     }
   },
   "buyers_overview": {
-    "buyers_with_lots_in_awarded_tenders": 260,
-    "buyers_with_a_single_bid_lot": 242,
-    "buyers_with_an_all_but_one_eliminated_lot": 237,
+    "buyers_with_lots_in_awarded_tenders": 273,
+    "buyers_with_a_single_bid_lot": 259,
+    "buyers_with_an_all_but_one_eliminated_lot": 252,
     "ranked_buyers_min_lots": 20,
-    "ranked_buyers": 216,
+    "ranked_buyers": 234,
     "ranked_buyers_by_single_bid_share": {
-      "under 10%": 10,
-      "10-25%": 60,
-      "25-50%": 119,
+      "under 10%": 5,
+      "10-25%": 74,
+      "25-50%": 127,
       "50-75%": 23,
-      "75% and over": 4
+      "75% and over": 5
     },
     "ranked_buyers_by_all_but_one_eliminated_share": {
-      "under 10%": 107,
-      "10-25%": 103,
-      "25-50%": 6,
+      "under 10%": 115,
+      "10-25%": 115,
+      "25-50%": 4,
       "50-75%": 0,
       "75% and over": 0
     },
@@ -198,56 +206,56 @@
   "extra_flags": {
     "population": "awarded tenders",
     "junk_bid": {
-      "lots_with_bids": 184640,
-      "lots_with_junk_bids": 48225,
-      "lots_with_junk_bids_pct": 26.12,
-      "junk_bids": 70677,
-      "junk_bids_not_rejected": 212,
+      "lots_with_bids": 291028,
+      "lots_with_junk_bids": 83363,
+      "lots_with_junk_bids_pct": 28.64,
+      "junk_bids": 127573,
+      "junk_bids_not_rejected": 259,
       "junk_lots_by_real_valid_bids": {
-        "0": 8778,
-        "1": 12491,
-        "2 or more": 26956
+        "0": 14714,
+        "1": 21626,
+        "2 or more": 47023
       }
     },
     "cheaper_rejected": {
-      "lots_with_valid_bid": 158776,
-      "lots_with_a_rejected_real_bid": 47469,
-      "flagged": 2509,
-      "flagged_pct_of_lots_with_valid_bid": 1.58,
-      "flagged_pct_of_lots_with_a_rejected_bid": 5.29
+      "lots_with_valid_bid": 251576,
+      "lots_with_a_rejected_real_bid": 74248,
+      "flagged": 3609,
+      "flagged_pct_of_lots_with_valid_bid": 1.43,
+      "flagged_pct_of_lots_with_a_rejected_bid": 4.86
     },
     "single_bid_no_drop": {
-      "single_bid_lots_with_comparable_price": 50458,
-      "flagged": 32588,
-      "flagged_pct_of_those": 64.58
+      "single_bid_lots_with_comparable_price": 81484,
+      "flagged": 53911,
+      "flagged_pct_of_those": 66.16
     },
     "low_price_drop": {
-      "lots_in_population": 43184,
-      "flagged": 547,
-      "flagged_pct": 1.27,
+      "lots_in_population": 69255,
+      "flagged": 897,
+      "flagged_pct": 1.3,
       "winner_drop_percentiles_pct": {
         "1": 0.0,
         "5": 0.0,
         "10": 0.0,
-        "25": 0.1,
-        "50": 6.18,
+        "25": 0.05,
+        "50": 5.5,
         "75": 29.09,
         "90": 50.5
       }
     },
     "short_submission": {
       "population": "awarded tenders with both times",
-      "tenders_with_times": 15299,
+      "tenders_with_times": 23950,
       "flagged": 1267,
-      "flagged_pct": 8.28,
+      "flagged_pct": 5.29,
       "below_floor": 3,
       "days_percentiles": {
-        "1": 7.0,
-        "5": 7.04,
-        "10": 7.74,
-        "25": 10.02,
-        "50": 10.8,
-        "75": 11.95,
+        "1": 7.01,
+        "5": 7.18,
+        "10": 9.69,
+        "25": 10.04,
+        "50": 10.87,
+        "75": 11.97,
         "90": 13.01,
         "99": 17.01
       },
@@ -255,34 +263,34 @@
         "< 6.99": 3,
         "6.99 to < 7.5": 1264,
         "7.5 to < 8": 838,
-        "8 to < 10": 552,
-        "10 to < 15": 12087,
-        "15 and over": 555
+        "8 to < 10": 576,
+        "10 to < 15": 20404,
+        "15 and over": 865
       },
       "buyers": {
         "min_tenders": 10,
         "min_share_pct": 50,
-        "evaluated": 191,
+        "evaluated": 223,
         "typically_short": 0
       }
     },
     "repeat_winner": {
-      "buyers_with_won_lots": 260,
-      "buyers_evaluated": 216,
+      "buyers_with_won_lots": 273,
+      "buyers_evaluated": 234,
       "buyers_flagged": 2,
       "pairs_flagged": 2,
-      "won_lots_in_evaluated_buyers": 153113,
-      "won_lots_in_flagged_pairs": 214,
-      "won_lots_in_flagged_pairs_pct": 0.14,
-      "lots_of_buyers_with_cut_names_skipped": 1689
+      "won_lots_in_evaluated_buyers": 243839,
+      "won_lots_in_flagged_pairs": 267,
+      "won_lots_in_flagged_pairs_pct": 0.11,
+      "lots_of_buyers_with_cut_names_skipped": 2379
     },
     "co_bidding": {
-      "tenders_considered": 15030,
+      "tenders_considered": 23535,
       "tenders_skipped_too_many_participants": 0,
-      "suppliers_with_enough_tenders": 999,
-      "pairs_with_enough_joint_tenders": 5016,
-      "pairs_flagged": 237,
-      "suppliers_in_flagged_pairs": 215
+      "suppliers_with_enough_tenders": 1339,
+      "pairs_with_enough_joint_tenders": 8785,
+      "pairs_flagged": 257,
+      "suppliers_in_flagged_pairs": 265
     }
   }
 }

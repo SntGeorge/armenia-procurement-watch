@@ -18,48 +18,49 @@ Denominator = lots with at least one valid (not rejected) bid. Headline group: `
 
 | tender group | tenders | lots with bids | no valid bid | lots with valid bid | single bid | all but one eliminated | exactly 1 valid bid (sum) |
 |---|---|---|---|---|---|---|---|
-| awarded | 15299 | 184640 | 25864 | 158776 | 53104 (33.45%) | 17809 (11.22%) | 44.66% |
-| evaluation | 28 | 221 | 38 | 183 | 68 (37.16%) | 8 (4.37%) | 41.53% |
+| awarded | 23950 | 291028 | 39452 | 251576 | 85292 (33.9%) | 27452 (10.91%) | 44.82% |
+| evaluation | 161 | 4157 | 526 | 3631 | 1441 (39.69%) | 425 (11.7%) | 51.39% |
 
 ## Share of lots by tender status (site's own status; meaning of the labels is a hypothesis, see `statuses.md`)
 
 | status | group | lots with valid bid | single bid | all but one eliminated |
 |---|---|---|---|---|
-| Finished | awarded | 155638 | 52307 (33.6%) | 17470 (11.2%) |
-| Award | awarded | 3138 | 797 (25.4%) | 339 (10.8%) |
-| Failed | failed | 690 | 1 (0.1%) | 298 (43.2%) |
-| Accept rating | evaluation | 139 | 63 (45.3%) | 7 (5.0%) |
-| Accept correction rating | evaluation | 44 | 5 (11.4%) | 1 (2.3%) |
+| Finished | awarded | 240556 | 82058 (34.1%) | 25801 (10.7%) |
+| Award | awarded | 11020 | 3234 (29.3%) | 1651 (15.0%) |
+| Accept rating | evaluation | 1827 | 1007 (55.1%) | 170 (9.3%) |
+| Failed | failed | 1358 | 1 (0.1%) | 617 (45.4%) |
+| Before accept correction | evaluation | 1287 | 325 (25.3%) | 159 (12.4%) |
+| Accept correction rating | evaluation | 517 | 109 (21.1%) | 96 (18.6%) |
 | Changed | superseded | 10 | 4 (40.0%) | 0 (0.0%) |
 
 ## Buyers affected (counts only, awarded tenders)
 
 | metric | buyers |
 |---|---|
-| buyers with lots in awarded tenders | 260 |
-| ... with at least one single-bid lot | 242 |
-| ... with at least one 'all but one eliminated' lot | 237 |
-| buyers with at least 20 lots (ranked) | 216 |
+| buyers with lots in awarded tenders | 273 |
+| ... with at least one single-bid lot | 259 |
+| ... with at least one 'all but one eliminated' lot | 252 |
+| buyers with at least 20 lots (ranked) | 234 |
 | buyer names cut by the site (left out) | 3 |
 
 Ranked buyers by their share of flagged lots:
 
 | share of the buyer's lots | buyers: single bid | buyers: all but one eliminated |
 |---|---|---|
-| under 10% | 10 | 107 |
-| 10-25% | 60 | 103 |
-| 25-50% | 119 | 6 |
+| under 10% | 5 | 115 |
+| 10-25% | 74 | 115 |
+| 25-50% | 127 | 4 |
 | 50-75% | 23 | 0 |
-| 75% and over | 4 | 0 |
+| 75% and over | 5 | 0 |
 
 ## More flags (awarded tenders)
 
 Thresholds used: `{"junk_bid": {"ratio": 10.0}, "repeat_winner": {"min_share": 0.5, "min_won_lots": 20, "min_tenders": 3}, "co_bidding": {"min_joint_tenders": 8, "min_conditional_share": 0.7, "min_lift": 3.0, "min_distinct_buyers": 2}, "low_price_drop": {"max_drop_pct": 1.0, "min_valid_bids": 3}, "single_bid_no_drop": {"max_drop_pct": 1.0}, "short_submission": {"min_days": 7.5, "floor_days": 6.99, "buyer_min_tenders": 10, "buyer_min_share": 0.5}}` (config/flags.json).
 
-- **Junk bids** (information, not a risk flag; last price >= 10.0x estimate, not counted as participants): 48225 of 184640 lots with bids (26.12%); 70677 such bids, 212 of them not rejected. Lots with junk bids by number of real valid bids: 0: 8778, 1: 12491, 2 or more: 26956.
-- **Cheaper bid rejected**: 2509 lots (1.58% of lots with a valid bid; 5.29% of the 47469 lots that have a rejected real bid).
-- **One real bidder, no price drop** (< 1.0% below estimate): 32588 of 50458 single-bid lots with a comparable price (64.58%).
-- **Small price drop** (winner < 1.0% below estimate, >= 3 valid bids): 547 of 43184 lots (1.27%). Percentiles 1/5/10/25/50/75/90 of the winner's drop over all lots with a comparable winner: 0.0 / 0.0 / 0.0 / 0.1 / 6.18 / 29.09 / 50.5 %.
-- **Short bidding window** (< 7.5 days from publication to the bid deadline): 1267 of 15299 tenders (8.28%); 3 tenders below 6.99 days (data check). Days percentiles 1/5/10/25/50/75/90/99: 7.0 / 7.04 / 7.74 / 10.02 / 10.8 / 11.95 / 13.01 / 17.01. Histogram: < 6.99: 3, 6.99 to < 7.5: 1264, 7.5 to < 8: 838, 8 to < 10: 552, 10 to < 15: 12087, 15 and over: 555. Buyers with at least 10 tenders: 191; 0 of them use a short window in 50% or more of their tenders.
-- **Repeat winner** (share >= 50% of a buyer's won lots, buyer >= 20 won lots, >= 3 tenders): 216 buyers evaluated, 2 with a flagged supplier, 2 buyer-supplier pairs; they cover 0.14% of the won lots of evaluated buyers.
-- **Co-bidding pairs** (>= 8 joint tenders, share >= 70%, lift >= 3.0): 237 pairs among 999 suppliers with enough tenders (15030 tenders considered), 215 suppliers involved.
+- **Junk bids** (information, not a risk flag; last price >= 10.0x estimate, not counted as participants): 83363 of 291028 lots with bids (28.64%); 127573 such bids, 259 of them not rejected. Lots with junk bids by number of real valid bids: 0: 14714, 1: 21626, 2 or more: 47023.
+- **Cheaper bid rejected**: 3609 lots (1.43% of lots with a valid bid; 4.86% of the 74248 lots that have a rejected real bid).
+- **One real bidder, no price drop** (< 1.0% below estimate): 53911 of 81484 single-bid lots with a comparable price (66.16%).
+- **Small price drop** (winner < 1.0% below estimate, >= 3 valid bids): 897 of 69255 lots (1.3%). Percentiles 1/5/10/25/50/75/90 of the winner's drop over all lots with a comparable winner: 0.0 / 0.0 / 0.0 / 0.05 / 5.5 / 29.09 / 50.5 %.
+- **Short bidding window** (< 7.5 days from publication to the bid deadline): 1267 of 23950 tenders (5.29%); 3 tenders below 6.99 days (data check). Days percentiles 1/5/10/25/50/75/90/99: 7.01 / 7.18 / 9.69 / 10.04 / 10.87 / 11.97 / 13.01 / 17.01. Histogram: < 6.99: 3, 6.99 to < 7.5: 1264, 7.5 to < 8: 838, 8 to < 10: 576, 10 to < 15: 20404, 15 and over: 865. Buyers with at least 10 tenders: 223; 0 of them use a short window in 50% or more of their tenders.
+- **Repeat winner** (share >= 50% of a buyer's won lots, buyer >= 20 won lots, >= 3 tenders): 234 buyers evaluated, 2 with a flagged supplier, 2 buyer-supplier pairs; they cover 0.11% of the won lots of evaluated buyers.
+- **Co-bidding pairs** (>= 8 joint tenders, share >= 70%, lift >= 3.0): 257 pairs among 1339 suppliers with enough tenders (23535 tenders considered), 265 suppliers involved.
