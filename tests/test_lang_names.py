@@ -128,3 +128,8 @@ def test_entrepreneur_found_in_translation_masks_the_english_bids_of_the_same_su
     mine = [b for b in masked if b.lot_no == target.lot_no and b.place == target.place]
     assert mine and all(b.supplier_name == MASKED_NAME and b.supplier_id is None and b.is_individual_entrepreneur for b in mine)
     assert mask_individual_entrepreneurs(en)[0] is not None and sum(b.supplier_name == MASKED_NAME for b in mask_individual_entrepreneurs(en)) <= len(masked)
+
+
+@pytest.mark.parametrize("name", ["[name removed]", "І/E Ivan Ivanov", "PЕ Ivan", "Р/E Ivan", "I.Е. Ivan", "Ivan Ivanov IР"])
+def test_latin_abbreviations_written_with_cyrillic_lookalike_letters_are_recognised(name):
+    assert _INDIVIDUAL.search(name), name

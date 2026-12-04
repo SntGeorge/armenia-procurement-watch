@@ -88,7 +88,8 @@ _ID = re.compile(r"/id/(\d+)")
 # Individual entrepreneurs write the form in many ways: abbreviations (case-sensitive, whole token) and words. Over-masking is the safe side.
 # A person's name with no marker at all cannot be recognised; see docs/data-model.md.
 _INDIVIDUAL = re.compile(
-    r"(?<!\w)(?:ԱՁ|Ա\s?[/.\\․]\s?Ձ\.?|I/E|IE|PE|P/E|P\.E\.?|I\.E\.?|IP|ИП|И\s?[/\\]\s?П|И\.\s?П\.?)(?!\w)"
+    # the Latin abbreviations also in their Cyrillic look-alikes ("I/Е" with a Russian Е is in the data): [IІ] [EЕ] [PР]
+    r"(?<!\w)(?:ԱՁ|Ա\s?[/.\\․]\s?Ձ\.?|[IІ]/[EЕ]|[IІ][EЕ]|[PР][EЕ]|[PР]/[EЕ]|[PР]\.[EЕ]\.?|[IІ]\.[EЕ]\.?|[IІ][PР]|ИП|И\s?[/\\]\s?П|И\.\s?П\.?)(?!\w)"
     r"|(?i:individual entrepreneur|private entrepreneur|private enterprise|sole proprietor|entrepreneur|ձեռնարկատեր|ձեռնարկատի|անհատ|предпринимател)")
 _KNOWN_PARTICIPANT_STATUS = {"", "Rejected"}
 _BID_CELLS = 11
