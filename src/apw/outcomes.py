@@ -40,10 +40,10 @@ def competition(results: Iterable[ParseResult], groups: set[str], cfg: dict | No
 
     ``single_valid_pct`` = lots with exactly one valid bid / lots with at least one valid bid.
     The tender status only selects the population; every lot is judged by its own bids.
-    Junk bids (>= junk_bid.ratio x estimate) are not participants: they are left out of every count.
+    Implausible bids (>= implausible_bid.ratio x estimate) are not participants: they are left out of every count.
     """
     from apw.flags_config import load_config  # local imports: flags_extra imports this module
-    from apw.flags_extra import split_junk
+    from apw.flags_extra import split_implausible
     cfg = cfg or load_config(None)
     outcomes: Counter[str] = Counter()
     valid_dist: Counter[int] = Counter()
@@ -54,7 +54,7 @@ def competition(results: Iterable[ParseResult], groups: set[str], cfg: dict | No
             continue
         tenders += 1
         for all_bids in lots_of(r).values():
-            bids = split_junk(all_bids, cfg)[0]
+            bids = split_implausible(all_bids, cfg)[0]
             o = lot_outcome(bids)
             outcomes[o] += 1
             n_valid = sum(not b.rejected for b in bids)

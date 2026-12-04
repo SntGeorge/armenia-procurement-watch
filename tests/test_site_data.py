@@ -91,19 +91,19 @@ def test_check_accepts_the_output_and_rejects_names(out, tmp_path, capsys):
     assert site_data.main(["--check", str(bad)]) == 1
 
 
-def test_junk_profile_is_local_and_has_the_expected_shape(fixture_processed, tmp_path):
-    from apw import junk_profile
+def test_implausible_profile_is_local_and_has_the_expected_shape(fixture_processed, tmp_path):
+    from apw import implausible_profile
     cfg = load_config(None)
-    cfg["junk_profile"] = {"min_firm_tenders": 1, "serial_min_tenders": 1, "min_joint_tenders": 1, "top_n": 5}
-    s = junk_profile.analyse(fixture_processed[0], SYN, cfg)
-    assert s["firms"] >= 1 and s["junk_bids_by_companies"] >= 4 and s["tenders_with_junk_bid"] >= 1   # tid 39432: four junk bids of one firm
+    cfg["implausible_profile"] = {"min_firm_tenders": 1, "serial_min_tenders": 1, "min_joint_tenders": 1, "top_n": 5}
+    s = implausible_profile.analyse(fixture_processed[0], SYN, cfg)
+    assert s["firms"] >= 1 and s["implausible_bids_by_companies"] >= 4 and s["tenders_with_implausible_bid"] >= 1   # tid 39432: four implausible bids of one firm
     assert all(r["supplier_id"] is not None for r in s["_firms"]) and s["_firms"][0]["name"]
-    assert all(r["junk_bidder_id"] != r["winner_id"] for r in s["_pairs"])
-    assert all(r["lift"] > 0 and 0 < r["share_of_junk_bidder_tenders"] <= 1 for r in s["_pairs"])
-    md = junk_profile.to_markdown(s)
+    assert all(r["implausible_bidder_id"] != r["winner_id"] for r in s["_pairs"])
+    assert all(r["lift"] > 0 and 0 < r["share_of_implausible_bidder_tenders"] <= 1 for r in s["_pairs"])
+    md = implausible_profile.to_markdown(s)
     assert "Do not publish" in md and s["_firms"][0]["name"] in md and "Most joint tenders" in md
     import os
     os.chdir(__import__("pathlib").Path(__file__).parent.parent)
-    assert junk_profile.main([]) == 2
-    assert junk_profile.main([str(fixture_processed[0]), str(tmp_path / "j" / "junk")]) == 0
-    assert (tmp_path / "j" / "junk.md").exists() and (tmp_path / "j" / "junk_firms.csv").exists() and (tmp_path / "j" / "junk_pairs.csv").exists()
+    assert implausible_profile.main([]) == 2
+    assert implausible_profile.main([str(fixture_processed[0]), str(tmp_path / "j" / "implausible")]) == 0
+    assert (tmp_path / "j" / "implausible.md").exists() and (tmp_path / "j" / "implausible_firms.csv").exists() and (tmp_path / "j" / "implausible_pairs.csv").exists()

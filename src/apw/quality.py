@@ -20,7 +20,7 @@ from apw.outcomes import RELAUNCH_FIELDS, competition, mixed_outcome_examples, r
 from apw.parse import ParseResult, Tender, parse_file
 from apw.statuses import status_group
 
-JUNK_BID_RATIO = Decimal(str(load_config(DEFAULT_PATH)["junk_bid"]["ratio"]))  # bid >= this x the estimate = junk bid (config/flags.json)
+IMPLAUSIBLE_BID_RATIO = Decimal(str(load_config(DEFAULT_PATH)["implausible_bid"]["ratio"]))  # bid >= this x the estimate = implausible bid (config/flags.json)
 HUGE = Decimal(10) ** 12
 _OPTIONAL_TENDER_FIELDS = [f for f in Tender.model_fields if f not in {"tid", "source_url", "is_archive", "procurer_id", "has_changed_versions"}]
 
@@ -92,8 +92,8 @@ def analyse(raw_dir: str | Path, synonyms_path: str | Path | None = None, config
         elif b.estimated_price == 0:
             odd["bid_with_zero_estimate"] += 1
         same_cur = b.estimated_currency == b.first_currency  # ratios only make sense in one currency
-        if same_cur and b.estimated_price and b.first_value is not None and b.first_value >= JUNK_BID_RATIO * b.estimated_price:
-            odd["bid_first_value_ge_junk_ratio"] += 1
+        if same_cur and b.estimated_price and b.first_value is not None and b.first_value >= IMPLAUSIBLE_BID_RATIO * b.estimated_price:
+            odd["bid_first_value_ge_implausible_ratio"] += 1
             if b.rejected:
                 odd["...of which rejected"] += 1
         if b.first_currency != b.estimated_currency or b.last_currency != b.estimated_currency:
@@ -277,7 +277,7 @@ README_START, README_END = "<!-- pilot-findings:start -->", "<!-- pilot-findings
 def findings_markdown(s: dict) -> str:
     """Three plain-language observations; every number comes from the summary dict."""
     odd = s["odd_values"]
-    ge10 = odd.get("bid_first_value_ge_junk_ratio", 0)
+    ge10 = odd.get("bid_first_value_ge_implausible_ratio", 0)
     rej = odd.get("...of which rejected", 0)
     return "\n".join([
         f"1. **Coverage.** Crawl of {s['fetched_tids']} consecutive tids: {s['pages_200']} had a tender page, "
@@ -290,8 +290,8 @@ def findings_markdown(s: dict) -> str:
         f"Tenders still in evaluation are reported separately. "
         f"This is a risk indicator, not proof: a lot can be single-bid for ordinary reasons.",
         f"3. **Very high first bids are common.** {ge10} of {s['bids']} bids "
-        f"({_pct(ge10, s['bids'])}%) have a first bid at least {JUNK_BID_RATIO}x the estimate; {rej} of those were rejected. "
-        f"The first bid is placed before the live auction, so the `junk_bid` rule (`docs/flags.md`) looks at the last price instead; junk bids are not counted as participants.",
+        f"({_pct(ge10, s['bids'])}%) have a first bid at least {IMPLAUSIBLE_BID_RATIO}x the estimate; {rej} of those were rejected. "
+        f"The first bid is placed before the live auction, so the `implausible_bid` rule (`docs/flags.md`) looks at the last price instead; implausible bids are not counted as participants.",
     ])
 
 

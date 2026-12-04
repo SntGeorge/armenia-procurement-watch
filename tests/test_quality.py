@@ -25,8 +25,8 @@ def test_counts_match_known_fixtures(tmp_path):
     assert s["http_status"] == {"200": 3, "404": 1}
     assert s["pages_200"] == s["parsed_without_crash"] == 3 and s["parsed_clean_pct"] == 100.0
     assert (s["tenders"], s["bids"]) == (3, 286 + 20)
-    # 39432: four junk first bids (>= 10x estimate, all by one supplier) are counted, not named
-    assert s["odd_values"]["bid_first_value_ge_junk_ratio"] >= 4
+    # 39432: four implausible first bids (>= 10x estimate, all by one supplier) are counted, not named
+    assert s["odd_values"]["bid_first_value_ge_implausible_ratio"] >= 4
     assert s["empty_tender_fields"] == {}
     assert sum(s["bids_per_lot"].values()) == s["lots_with_bids"]
     md = to_markdown(s)

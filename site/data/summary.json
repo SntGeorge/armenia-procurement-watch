@@ -31,7 +31,7 @@
   "buyers_awarded_tenders": 273
  },
  "thresholds": {
-  "junk_bid": {
+  "implausible_bid": {
    "ratio": 10.0
   },
   "single_bid_no_drop": {

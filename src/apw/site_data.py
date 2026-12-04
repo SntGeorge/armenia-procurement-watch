@@ -5,7 +5,7 @@
 
 Reads the Parquet tables made by ``python -m apw.build`` through DuckDB and re-uses the lot-level tables of ``apw.flags_sql``,
 so every number is the one of ``reports/flags_summary.*``. Shares are computed from integer counts (the counts are in the files too).
-Population of all shares: lots of awarded tenders with at least one valid (not rejected, not junk) bid. A flag is a risk indicator, not proof.
+Population of all shares: lots of awarded tenders with at least one valid (not rejected, not implausible) bid. A flag is a risk indicator, not proof.
 """
 from __future__ import annotations
 
@@ -21,8 +21,10 @@ from apw.quality import completeness
 
 MIN_LOTS_PER_ROW = 1000          # a year / type with fewer lots is listed under "not shown", shares of tiny groups mislead
 DROP_EDGES = (0, 1, 5, 10, 20, 30, 50)   # winner's price drop below the estimate, percent
-DROP_LABELS = ("above estimate", "0 to 1%", "1 to 5%", "5 to 10%", "10 to 20%", "20 to 30%", "30 to 50%", "50% and more")
-FILES = ("summary.json", "by_year.json", "by_type.json", "price_drop.json", "completeness.json")
+DROP_BINS = ("0-1", "1-5", "5-10", "10-20", "20-30", "30-50", "50+")   # ids; the page writes the labels
+MIN_TENDERS_PER_YEAR = 100       # implausible-bid shares by year: smaller years are not shown
+INCOMPLETE_RATIO = 0.6           # a year with fewer than 60% of the next year's tenders is marked "may be incomplete"
+FILES = ("summary.json", "by_year.json", "by_type.json", "price_drop.json", "implausible.json", "completeness.json")
 
 
 def _pct(n: int, d: int) -> float | None:
@@ -57,18 +59,52 @@ def _grouped(con, col: str, key: str) -> dict:
 
 def _drop(con) -> dict:
     out = {"population": "awarded lots with a valid first-place bid and a comparable estimate",
-           "bins": list(DROP_LABELS), "single_bid": None, "competitive": None,
+           "bins": list(DROP_BINS), "single_bid": None, "competitive": None,
            "definition": {"single_bid": "exactly one real valid bid", "competitive": "two or more valid bids"}}
     case = "CASE " + " ".join(f"WHEN drop_pct < {e} THEN {i}" for i, e in enumerate(DROP_EDGES)) + f" ELSE {len(DROP_EDGES)} END"
     for name, cond in (("single_bid", "single"), ("competitive", "n_valid >= 2")):
-        counts = [0] * len(DROP_LABELS)
+        counts = [0] * (len(DROP_BINS) + 1)       # index 0: winning price above the estimate (a handful of lots, not drawn)
         for b, n in con.execute(f"SELECT {case} b, count(*) FROM pop WHERE has_drop AND {cond} GROUP BY 1").fetchall():
             counts[b] = n
         total = sum(counts)
         med = con.execute(f"SELECT median(drop_pct) FROM pop WHERE has_drop AND {cond}").fetchone()[0]
-        out[name] = {"lots": total, "counts": counts, "pct": [_pct(c, total) for c in counts],
+        out[name] = {"lots": total, "lots_above_estimate_not_drawn": counts[0], "counts": counts[1:], "pct": [_pct(c, total) for c in counts[1:]],
                      "median_drop_pct": None if med is None else round(med, 2)}
     return out
+
+
+def _implausible(con, cfg) -> dict:
+    """Aggregates about implausible bids (last price >= ratio x estimate) in awarded tenders. No names, no ids."""
+    n_t = con.execute("SELECT count(*) FROM tinfo WHERE grp = 'awarded'").fetchone()[0]
+    t_with = con.execute("SELECT count(DISTINCT b.tid) FROM bj b JOIN tinfo t USING (tid) WHERE t.grp = 'awarded' AND b.implausible").fetchone()[0]
+    lots_b, lots_with = con.execute("""SELECT count(*), count(*) FILTER (WHERE n_implausible > 0) FROM lotf WHERE grp = 'awarded'""").fetchone()
+    nb, ni, nrej, nie = con.execute("""SELECT count(*), count(*) FILTER (WHERE b.implausible), count(*) FILTER (WHERE b.implausible AND b.rejected),
+                                              count(*) FILTER (WHERE b.implausible AND b.is_individual_entrepreneur)
+                                       FROM bj b JOIN tinfo t USING (tid) WHERE t.grp = 'awarded'""").fetchone()
+    rows, hidden = [], []
+    for y, n, k, ib in con.execute("""
+            SELECT year(t.publish_time), count(DISTINCT t.tid), count(DISTINCT t.tid) FILTER (WHERE b.implausible), count(*) FILTER (WHERE b.implausible)
+            FROM tinfo t LEFT JOIN bj b USING (tid) WHERE t.grp = 'awarded' AND t.publish_time IS NOT NULL GROUP BY 1 ORDER BY 1""").fetchall():
+        (rows if n >= MIN_TENDERS_PER_YEAR else hidden).append({"year": y, "tenders": n, "with_implausible_bid": k, "pct": _pct(k, n), "implausible_bids": ib})
+    per_firm = [c for (c,) in con.execute("""SELECT count(*) FROM bj b JOIN tinfo t USING (tid)
+        WHERE t.grp = 'awarded' AND b.implausible AND b.supplier_id IS NOT NULL AND NOT b.is_individual_entrepreneur GROUP BY b.supplier_id ORDER BY 1 DESC""").fetchall()]
+    total = sum(per_firm)
+
+    def firms_for(share: float) -> int:
+        run = 0
+        for i, c in enumerate(per_firm, 1):
+            run += c
+            if run >= share * total:
+                return i
+        return 0
+    return {"population": "awarded tenders", "ratio": cfg["implausible_bid"]["ratio"],
+            "tenders": {"awarded": n_t, "with_implausible_bid": t_with, "pct": _pct(t_with, n_t)},
+            "lots": {"with_bids": lots_b, "with_implausible_bid": lots_with, "pct": _pct(lots_with, lots_b)},
+            "bids": {"all": nb, "implausible": ni, "pct": _pct(ni, nb), "implausible_rejected_pct": _pct(nrej, ni)},
+            "by_year": {"min_tenders_per_row": MIN_TENDERS_PER_YEAR, "rows": rows, "not_shown_too_few_tenders": hidden},
+            "concentration": {"companies": len(per_firm), "bids_by_companies": total, "firms_for_50pct_of_bids": firms_for(0.5),
+                              "firms_for_90pct_of_bids": firms_for(0.9), "top10_firms_pct_of_bids": _pct(sum(per_firm[:10]), total),
+                              "bids_by_individual_entrepreneurs_not_counted_here": nie}}
 
 
 def build(processed_dir: str | Path, out_dir: str | Path = "site/data", synonyms_path: str | Path | None = "data/buyer_synonyms.csv",
@@ -85,6 +121,8 @@ def build(processed_dir: str | Path, out_dir: str | Path = "site/data", synonyms
         by_year = _grouped(con, "yr", "year")
         by_type = _grouped(con, "ptype", "type")
         drop = _drop(con)
+        implausible = _implausible(con, cfg)
+        year_tenders = dict(con.execute("SELECT year(publish_time), count(*) FROM tenders WHERE publish_time IS NOT NULL GROUP BY 1 ORDER BY 1").fetchall())
 
         n_tenders, n_awarded, n_lots, n_bids, first, last, fetched = con.execute("""
             SELECT (SELECT count(*) FROM tenders), (SELECT count(*) FROM tinfo WHERE grp = 'awarded'),
@@ -101,6 +139,9 @@ def build(processed_dir: str | Path, out_dir: str | Path = "site/data", synonyms
     gen = generated_at or datetime.now(timezone.utc)
     stamp = gen.strftime("%Y-%m-%d")
     row = _share_row(*total)
+    shown = [r["year"] for r in by_year["rows"]]
+    by_year["tenders_by_year_all_statuses"] = {str(y): year_tenders.get(y, 0) for y in sorted(year_tenders)}
+    by_year["possibly_incomplete_years"] = [y for y in shown if y + 1 in year_tenders and year_tenders[y] < INCOMPLETE_RATIO * year_tenders[y + 1]]
     summary = {
         "generated_on": stamp,
         "data_fetched_up_to": None if fetched is None else fetched.strftime("%Y-%m-%d"),
@@ -111,10 +152,10 @@ def build(processed_dir: str | Path, out_dir: str | Path = "site/data", synonyms
         "flags": {k: row[k] for k in ("single_bid", "single_bid_pct", "eliminated_to_one", "eliminated_to_one_pct", "single_bid_no_drop", "single_bid_no_drop_pct",
                                       "single_bid_no_drop_pct_of_single_bids_with_price", "cheaper_rejected", "cheaper_rejected_pct")},
         "counts": {"tenders": n_tenders, "awarded_tenders": n_awarded, "lots": n_lots, "bids": n_bids, "buyers_awarded_tenders": buyers},
-        "thresholds": {k: cfg[k] for k in ("junk_bid", "single_bid_no_drop")},
+        "thresholds": {k: cfg[k] for k in ("implausible_bid", "single_bid_no_drop")},
         "median_drop_pct": {"single_bid": drop["single_bid"]["median_drop_pct"], "competitive": drop["competitive"]["median_drop_pct"]},
     }
-    files = {"summary.json": summary, "by_year.json": by_year, "by_type.json": by_type, "price_drop.json": drop, "completeness.json": comp}
+    files = {"summary.json": summary, "by_year.json": by_year, "by_type.json": by_type, "price_drop.json": drop, "implausible.json": implausible, "completeness.json": comp}
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():

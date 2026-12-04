@@ -1,4 +1,4 @@
-"""Red flags: lot-level competition indicators (single bid, all but one eliminated), junk bids (information),
+"""Red flags: lot-level competition indicators (single bid, all but one eliminated), implausible bids (information),
 cheaper bid rejected, small price drop, one bidder without a drop, repeat winner per buyer and co-bidding pairs.
 
 Every flag is a RISK INDICATOR, not proof of anything. A flagged lot can be perfectly ordinary
@@ -26,7 +26,7 @@ from apw.buyers import load_synonyms, normalize
 from apw.collect import load_index
 from apw.flags_config import DEFAULTS, load_config
 from apw.flags_extra import (co_bidding, lot_cheaper_rejected, lot_price_drop, percentile, repeat_winners, short_submission,
-                             split_junk, submission_days, winner_drop)
+                             split_implausible, submission_days, winner_drop)
 from apw.outcomes import lot_outcome, lots_of
 from apw.parse import ParseResult, parse_file
 from apw.statuses import status_group
@@ -49,11 +49,11 @@ FLAGS: dict[str, dict[str, str]] = {
                   "(it is in the protocol PDF, out of scope for now). Look at WHICH bids were rejected before reading anything into it. "
                   "Most rejected bids are above the estimate, so this flag largely reflects an automatic price check.",
     },
-    "junk_bid": {
-        "title": "Junk bid (information, not a risk flag)",
+    "implausible_bid": {
+        "title": "Implausible bid (information, not a risk flag)",
         "formula": "a bid whose last price (incl. VAT) is at least `ratio` times the lot's estimated price (same currency)",
-        "threshold": "last_price >= junk_bid.ratio * estimated_price (default 10)",
-        "caveat": "Junk bids are not counted as participants: `n_submitted_real` excludes them and single_bid / eliminated_to_one use the real bids. "
+        "threshold": "last_price >= implausible_bid.ratio * estimated_price (default 10)",
+        "caveat": "Implausible bids are not counted as participants: `n_submitted_real` excludes them and single_bid / eliminated_to_one use the real bids. "
                   "A bid with an extra zero typed by mistake looks the same. Estimates of 0 or in another currency are not comparable, so such bids stay real.",
     },
     "low_price_drop": {
@@ -106,17 +106,17 @@ FLAGS: dict[str, dict[str, str]] = {
 def lot_flags(bids, cfg: dict | None = None) -> dict:
     """Facts and flags of one lot (``bids`` = the lot's Bid objects).
 
-    Junk bids (>= junk_bid.ratio x estimate) are not participants: counts, outcome and flags use the real bids only.
+    Implausible bids (>= implausible_bid.ratio x estimate) are not participants: counts, outcome and flags use the real bids only.
     """
     cfg = cfg or load_config(None)
-    real, junk = split_junk(list(bids), cfg)
+    real, implausible = split_implausible(list(bids), cfg)
     n_sub = len(real)
     n_valid = sum(not b.rejected for b in real)
     drop = winner_drop(real)
     price_drop = lot_price_drop(real, cfg)
     single = n_sub == 1 and n_valid == 1
-    return {"n_submitted_raw": len(bids), "n_junk": len(junk), "n_junk_not_rejected": sum(not b.rejected for b in junk),
-            "max_junk_ratio": float(max((b.last_price / b.estimated_price for b in junk), default=0)),
+    return {"n_submitted_raw": len(bids), "n_implausible": len(implausible), "n_implausible_not_rejected": sum(not b.rejected for b in implausible),
+            "max_implausible_ratio": float(max((b.last_price / b.estimated_price for b in implausible), default=0)),
             "n_submitted": n_sub, "n_valid": n_valid, "outcome": lot_outcome(real),
             "single_bid": single, "eliminated_to_one": n_sub >= 2 and n_valid == 1,
             "drop_pct": drop, "low_price_drop": bool(price_drop and price_drop["low_price_drop"]),
@@ -163,14 +163,14 @@ def analyse_results(results: list[ParseResult], synonyms: dict[str, str] | None 
                 c["lots_with_bids"] += 1
                 c[f"outcome_{f['outcome']}"] += 1
                 if f["n_submitted"] == 0:
-                    c["lots_only_junk_bids"] += 1
+                    c["lots_only_implausible_bids"] += 1
                 if gname == "awarded":
                     extra["lots_with_bids"] += 1
-                    extra["junk_lots"] += f["n_junk"] > 0
-                    extra["junk_bids"] += f["n_junk"]
-                    extra["junk_bids_not_rejected"] += f["n_junk_not_rejected"]
-                    if f["n_junk"]:
-                        extra["junk_lots_real_valid_" + ("0" if f["n_valid"] == 0 else "1" if f["n_valid"] == 1 else "2plus")] += 1
+                    extra["implausible_lots"] += f["n_implausible"] > 0
+                    extra["implausible_bids"] += f["n_implausible"]
+                    extra["implausible_bids_not_rejected"] += f["n_implausible_not_rejected"]
+                    if f["n_implausible"]:
+                        extra["implausible_lots_real_valid_" + ("0" if f["n_valid"] == 0 else "1" if f["n_valid"] == 1 else "2plus")] += 1
                     if f["in_low_drop_population"]:
                         extra["drop_population"] += 1
                         extra["low_price_drop"] += f["low_price_drop"]
@@ -191,7 +191,7 @@ def analyse_results(results: list[ParseResult], synonyms: dict[str, str] | None 
                             "n_submitted_raw": f["n_submitted_raw"], "n_submitted_real": f["n_submitted"], "n_valid": f["n_valid"],
                             "outcome": f["outcome"], "flags": ";".join(names),
                             "drop_pct": "" if f["drop_pct"] is None else round(f["drop_pct"], 2),
-                            "n_junk_bids": f["n_junk"], "n_cheaper_rejected": f["n_cheaper_rejected"],
+                            "n_implausible_bids": f["n_implausible"], "n_cheaper_rejected": f["n_cheaper_rejected"],
                             # no profile of private persons: individual entrepreneurs keep no supplier id here
                             "valid_supplier_id": "" if valid is None or valid.is_individual_entrepreneur else (valid.supplier_id or ""),
                         }
@@ -242,7 +242,7 @@ def _group_summary(c: Counter) -> dict:
         return round(100 * x / base, 2) if base else 0.0
 
     return {"tenders": c["tenders"], "lots_with_bids": c["lots_with_bids"], "lots_with_valid_bid": base,
-            "lots_no_valid_bid": c["outcome_no_valid_bid"], "lots_only_junk_bids": c["lots_only_junk_bids"],
+            "lots_no_valid_bid": c["outcome_no_valid_bid"], "lots_only_implausible_bids": c["lots_only_implausible_bids"],
             "single_bid": c["single_bid"], "single_bid_pct": pct(c["single_bid"]),
             "eliminated_to_one": c["eliminated_to_one"], "eliminated_to_one_pct": pct(c["eliminated_to_one"]),
             "single_bid_no_drop": c["single_bid_no_drop"], "single_bid_no_drop_pct": pct(c["single_bid_no_drop"]),
@@ -255,11 +255,11 @@ def _extra_flags(extra: Counter, drops: list[float], g: dict, rw_summary: dict, 
     n_lots, n_drop = extra["lots_with_bids"], extra["drop_population"]
     return {
         "population": "awarded tenders",
-        "junk_bid": {"lots_with_bids": n_lots, "lots_with_junk_bids": extra["junk_lots"],
-                     "lots_with_junk_bids_pct": round(100 * extra["junk_lots"] / n_lots, 2) if n_lots else 0.0,
-                     "junk_bids": extra["junk_bids"], "junk_bids_not_rejected": extra["junk_bids_not_rejected"],
-                     "junk_lots_by_real_valid_bids": {"0": extra["junk_lots_real_valid_0"], "1": extra["junk_lots_real_valid_1"],
-                                                      "2 or more": extra["junk_lots_real_valid_2plus"]}},
+        "implausible_bid": {"lots_with_bids": n_lots, "lots_with_implausible_bids": extra["implausible_lots"],
+                     "lots_with_implausible_bids_pct": round(100 * extra["implausible_lots"] / n_lots, 2) if n_lots else 0.0,
+                     "implausible_bids": extra["implausible_bids"], "implausible_bids_not_rejected": extra["implausible_bids_not_rejected"],
+                     "implausible_lots_by_real_valid_bids": {"0": extra["implausible_lots_real_valid_0"], "1": extra["implausible_lots_real_valid_1"],
+                                                      "2 or more": extra["implausible_lots_real_valid_2plus"]}},
         "cheaper_rejected": {"lots_with_valid_bid": g["lots_with_valid_bid"], "lots_with_a_rejected_real_bid": extra["rejected_population"],
                              "flagged": extra["cheaper_rejected"],
                              "flagged_pct_of_lots_with_valid_bid": g["cheaper_rejected_pct"],
@@ -368,16 +368,16 @@ def to_markdown_public(s: dict) -> str:
 def _extra_markdown(p: dict) -> list[str]:
     """Aggregate numbers of the second batch (no names, no ids)."""
     e, t = p["extra_flags"], p["thresholds"]
-    j, cr, sb, lp, rw, cb = e["junk_bid"], e["cheaper_rejected"], e["single_bid_no_drop"], e["low_price_drop"], e["repeat_winner"], e["co_bidding"]
+    j, cr, sb, lp, rw, cb = e["implausible_bid"], e["cheaper_rejected"], e["single_bid_no_drop"], e["low_price_drop"], e["repeat_winner"], e["co_bidding"]
     ss = e["short_submission"]
     sp, sbk = ss["days_percentiles"], ss["buyers"]
     pc = lp["winner_drop_percentiles_pct"]
-    jv = j["junk_lots_by_real_valid_bids"]
+    jv = j["implausible_lots_by_real_valid_bids"]
     return ["## More flags (awarded tenders)", "",
-            f"Thresholds used: `{json.dumps({k: t[k] for k in ('junk_bid', 'repeat_winner', 'co_bidding', 'low_price_drop', 'single_bid_no_drop', 'short_submission')})}` (config/flags.json).", "",
-            f"- **Junk bids** (information, not a risk flag; last price >= {t['junk_bid']['ratio']}x estimate, not counted as participants): "
-            f"{j['lots_with_junk_bids']} of {j['lots_with_bids']} lots with bids ({j['lots_with_junk_bids_pct']}%); {j['junk_bids']} such bids, "
-            f"{j['junk_bids_not_rejected']} of them not rejected. Lots with junk bids by number of real valid bids: 0: {jv['0']}, 1: {jv['1']}, 2 or more: {jv['2 or more']}.",
+            f"Thresholds used: `{json.dumps({k: t[k] for k in ('implausible_bid', 'repeat_winner', 'co_bidding', 'low_price_drop', 'single_bid_no_drop', 'short_submission')})}` (config/flags.json).", "",
+            f"- **Implausible bids** (information, not a risk flag; last price >= {t['implausible_bid']['ratio']}x estimate, not counted as participants): "
+            f"{j['lots_with_implausible_bids']} of {j['lots_with_bids']} lots with bids ({j['lots_with_implausible_bids_pct']}%); {j['implausible_bids']} such bids, "
+            f"{j['implausible_bids_not_rejected']} of them not rejected. Lots with implausible bids by number of real valid bids: 0: {jv['0']}, 1: {jv['1']}, 2 or more: {jv['2 or more']}.",
             f"- **Cheaper bid rejected**: {cr['flagged']} lots ({cr['flagged_pct_of_lots_with_valid_bid']}% of lots with a valid bid; "
             f"{cr['flagged_pct_of_lots_with_a_rejected_bid']}% of the {cr['lots_with_a_rejected_real_bid']} lots that have a rejected real bid).",
             f"- **One real bidder, no price drop** (< {t['single_bid_no_drop']['max_drop_pct']}% below estimate): {sb['flagged']} of {sb['single_bid_lots_with_comparable_price']} "

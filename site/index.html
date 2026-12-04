@@ -3,111 +3,112 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Armenia Procurement Watch: competition in public e-auctions</title>
-<meta name="description" content="Open data and risk indicators for public e-auctions on eauction.armeps.am: how often only one valid bid is left.">
+<title>Armenia Procurement Watch</title>
+<meta name="description" content="">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="topbar">
+  <div class="langs" role="group" aria-label="Language" id="langs">
+    <button type="button" data-lang="en" lang="en">EN</button>
+    <button type="button" data-lang="hy" lang="hy">ՀՅ</button>
+    <button type="button" data-lang="ru" lang="ru">РУ</button>
+  </div>
+</div>
+<div class="mt" id="mt-note" hidden data-i18n="ui.mt_note"></div>
 <header>
-  <p class="kicker">Armenia Procurement Watch</p>
-  <h1>How much competition is there in Armenian public e-auctions?</h1>
-  <p class="lead">We collected the public pages of <span data-k="summary.counts.tenders" data-f="int"></span> tenders from
-  <a href="https://eauction.armeps.am/">eauction.armeps.am</a> and counted how many bids each lot really received.</p>
+  <p class="kicker" data-i18n="hdr.kicker"></p>
+  <h1 data-i18n="hdr.h1"></h1>
+  <p class="lead" data-i18n="hdr.lead"></p>
 </header>
 
 <main>
 <section class="hero" aria-labelledby="headline">
-  <div class="big" id="headline"><span data-k="summary.headline.one_valid_bid_pct" data-f="pct1"></span></div>
-  <p class="big-text">of lots ended with only <strong>one valid bid</strong>: either one firm bid
-  (<span data-k="summary.headline.single_bid_pct" data-f="pct1"></span>), or several bid but all but one were rejected
-  (<span data-k="summary.headline.eliminated_to_one_pct" data-f="pct1"></span>).</p>
-  <p class="small">Based on <span data-k="summary.headline.lots" data-f="int"></span> lots of finished tenders. Data fetched up to
-  <span data-k="summary.data_fetched_up_to"></span>. This is a risk indicator, not proof of anything: a lot can have a single bidder for ordinary reasons.</p>
+  <div class="big" id="headline"><span data-t="{summary.headline.one_valid_bid_pct|pct1}"></span></div>
+  <p class="big-text" data-i18n="hero.text"></p>
+  <p class="small" data-i18n="hero.small"></p>
 </section>
 
-<section aria-labelledby="h-year">
-  <h2 id="h-year">1. Over the years</h2>
-  <p>Share of lots with one valid bid, by the year the tender was published. Years with very few lots are left out (see the method note).</p>
-  <div class="chart" id="chart-year" role="img" aria-label="Stacked bars by year: single bid and all but one rejected"></div>
+<section>
+  <h2 data-i18n="s1.h"></h2>
+  <p data-i18n="s1.p"></p>
+  <div class="chart" id="chart-year" role="img" data-i18n-aria="s1.aria"></div>
+  <p class="note" id="note-year-incomplete"></p>
   <p class="note" id="note-year"></p>
 </section>
 
-<section aria-labelledby="h-type">
-  <h2 id="h-type">2. By type of purchase</h2>
-  <p>Goods are by far the most common. Works and services draw more bidders.</p>
-  <div class="chart" id="chart-type" role="img" aria-label="Stacked bars by purchase type"></div>
+<section>
+  <h2 data-i18n="s2.h"></h2>
+  <p data-i18n="s2.p"></p>
+  <div class="chart" id="chart-type" role="img" data-i18n-aria="s2.aria"></div>
 </section>
 
-<section aria-labelledby="h-drop">
-  <h2 id="h-drop">3. How far the price falls below the estimate</h2>
-  <p>Each lot has an estimated price. In a lot with real competition the winning price usually ends well below it
-  (median drop <span data-k="summary.median_drop_pct.competitive" data-f="pct1"></span>).
-  When there is only one bidder the winning price is almost always the estimate itself
-  (median drop <span data-k="summary.median_drop_pct.single_bid" data-f="pct1"></span>).</p>
-  <div class="chart" id="chart-drop" role="img" aria-label="Grouped bars: price drop for single-bid versus competitive lots"></div>
-  <p class="note">One bidder who bids exactly the estimate is <span data-k="summary.flags.single_bid_no_drop_pct_of_single_bids_with_price" data-f="pct1"></span>
-  of single-bid lots with a comparable estimate; this is the "single bid, no price drop" indicator below.</p>
+<section>
+  <h2 data-i18n="s3.h"></h2>
+  <p data-i18n="s3.p"></p>
+  <div class="chart" id="chart-drop" role="img" data-i18n-aria="s3.aria"></div>
+  <p class="note" data-i18n="s3.note"></p>
 </section>
 
-<section aria-labelledby="h-flags">
-  <h2 id="h-flags">What a flag means</h2>
-  <p class="warn">A flag is a risk indicator, not proof. It tells where to look, not what happened. Most flagged lots have ordinary explanations.</p>
+<section>
+  <h2 data-i18n="s4.h"></h2>
+  <p data-i18n="s4.p"></p>
+  <div class="stats">
+    <div class="stat"><div class="n" data-i18n="s4.stat1.n"></div><p data-i18n="s4.stat1.t"></p></div>
+    <div class="stat"><div class="n" data-i18n="s4.stat2.n"></div><p data-i18n="s4.stat2.t"></p></div>
+  </div>
+  <h3 class="charth" data-i18n="s4.chart_h"></h3>
+  <div class="chart" id="chart-impl" role="img" data-i18n-aria="s4.aria"></div>
+  <p class="note" data-i18n="s4.note"></p>
+</section>
+
+<section>
+  <h2 data-i18n="fl.h"></h2>
+  <p class="warn" data-i18n="fl.warn"></p>
   <div class="cards">
     <article>
-      <h3>Single bid <span class="num"><span data-k="summary.flags.single_bid_pct" data-f="pct1"></span></span></h3>
-      <p>Exactly one firm took part in the lot, and its bid was accepted.</p>
-      <p class="cav">Niche goods, small lots and regional buyers often attract one bidder. Obvious "decoy" bids (more than ten times the estimate) are not counted as participants.</p>
+      <h3><span data-i18n="fl.single.h"></span> <span class="num" data-t="{summary.flags.single_bid_pct|pct1}"></span></h3>
+      <p data-i18n="fl.single.p"></p><p class="cav" data-i18n="fl.single.cav"></p>
     </article>
     <article>
-      <h3>All but one rejected <span class="num"><span data-k="summary.flags.eliminated_to_one_pct" data-f="pct1"></span></span></h3>
-      <p>Two or more firms bid, but only one bid was left after the evaluation.</p>
-      <p class="cav">Rejection is normal when documents are missing or a bid is above the estimate. The portal does not show the reason; it is in a protocol document we do not collect.</p>
+      <h3><span data-i18n="fl.elim.h"></span> <span class="num" data-t="{summary.flags.eliminated_to_one_pct|pct1}"></span></h3>
+      <p data-i18n="fl.elim.p"></p><p class="cav" data-i18n="fl.elim.cav"></p>
     </article>
     <article>
-      <h3>Single bid, no price drop <span class="num"><span data-k="summary.flags.single_bid_no_drop_pct" data-f="pct1"></span></span></h3>
-      <p>One bidder and a winning price less than 1% below the estimate.</p>
-      <p class="cav">A buyer may set the estimate close to the market price. Both parts are weak alone; together they are a reason to look at the lot.</p>
+      <h3><span data-i18n="fl.nodrop.h"></span> <span class="num" data-t="{summary.flags.single_bid_no_drop_pct|pct1}"></span></h3>
+      <p data-i18n="fl.nodrop.p"></p><p class="cav" data-i18n="fl.nodrop.cav"></p>
     </article>
     <article>
-      <h3>Cheaper bid rejected <span class="num"><span data-k="summary.flags.cheaper_rejected_pct" data-f="pct1"></span></span></h3>
-      <p>A bid that was cheaper than the winner and within the estimate was rejected.</p>
-      <p class="cav">Often a formal reason (documents, an obvious typo in the price). Shown as a share of all lots with a valid bid.</p>
+      <h3><span data-i18n="fl.cheap.h"></span> <span class="num" data-t="{summary.flags.cheaper_rejected_pct|pct1}"></span></h3>
+      <p data-i18n="fl.cheap.p"></p><p class="cav" data-i18n="fl.cheap.cav"></p>
     </article>
   </div>
 </section>
 
-<section aria-labelledby="h-method">
-  <h2 id="h-method">Method and completeness</h2>
+<section>
+  <h2 data-i18n="m.h"></h2>
   <ul>
-    <li><strong>Source:</strong> public tender pages of <a href="https://eauction.armeps.am/">eauction.armeps.am</a>, one page per tender, collected politely (about one request per two seconds). Linked documents are not downloaded.</li>
-    <li><strong>Population:</strong> lots of finished ("awarded") tenders that have at least one valid bid. Tenders still in evaluation and failed tenders are left out of the shares.</li>
-    <li><strong>Valid bid:</strong> a bid that was not rejected after the auction. A bid at least ten times the estimate is treated as a decoy and does not count as a participant.</li>
-    <li><strong>Years:</strong> by publication date of the tender. Groups with fewer than <span data-k="by_year.min_lots_per_row" data-f="int"></span> lots are not shown, because their shares jump around.</li>
-    <li><strong>Privacy:</strong> this page has aggregates only. No buyer or supplier names, and no individual entrepreneurs.</li>
+    <li data-i18n="m.l1"></li><li data-i18n="m.l2"></li><li data-i18n="m.l3"></li><li data-i18n="m.l4"></li><li data-i18n="m.l5"></li>
   </ul>
-  <h3>Is the data complete?</h3>
-  <p>We compare our counts with the totals shown by the portal itself.</p>
-  <table class="plain" id="tbl-comp">
-    <thead><tr><th></th><th>Ours</th><th>Portal</th><th>Difference</th></tr></thead>
-    <tbody></tbody>
-  </table>
+  <h3 data-i18n="m.comp_h"></h3>
+  <p data-i18n="m.comp_p"></p>
+  <div class="tablewrap">
+    <table class="plain" id="tbl-comp">
+      <thead><tr><th></th><th data-i18n="m.th_ours"></th><th data-i18n="m.th_portal"></th><th data-i18n="m.th_diff"></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
   <p class="note" id="note-comp"></p>
 </section>
 
-<section aria-labelledby="h-data">
-  <h2 id="h-data">Get the data</h2>
-  <p>The code that builds every number on this page is in the <a href="https://github.com/SntGeorge/armenia-procurement-watch">repository</a>.
-  Tables of tenders, lots and bids (CSV and Parquet) are planned as assets of a
-  <a href="https://github.com/SntGeorge/armenia-procurement-watch/releases">GitHub release</a>; until one is published, the repository rebuilds them from the public pages.
-  The JSON behind the charts: <a href="data/summary.json">summary</a>, <a href="data/by_year.json">by year</a>,
-  <a href="data/by_type.json">by type</a>, <a href="data/price_drop.json">price drop</a>, <a href="data/completeness.json">completeness</a>.</p>
+<section>
+  <h2 data-i18n="d.h"></h2>
+  <p data-i18n="d.p1"></p>
+  <p data-i18n="d.p2"></p>
 </section>
 </main>
 
-<footer>
-  <p>Page built <span data-k="summary.generated_on"></span> from public data. Risk indicators only; nothing here is an accusation against any company or buyer.
-  Author: Yuri, data analyst, Yerevan.</p>
-</footer>
+<footer><p data-i18n="ft.p"></p></footer>
 <script src="app.js"></script>
 </body>
 </html>

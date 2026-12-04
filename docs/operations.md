@@ -38,3 +38,9 @@ Before the first deploy set Settings -> Pages -> Source = "GitHub Actions". To l
 ## Local alternatives
 - Full history in the background: `./scripts/run_full_crawl.sh` (log `logs/full_crawl.log`, stop with `--stop`).
 - Daily update on a Mac: `./scripts/install_launchd.sh` (06:40, runs at wake-up), remove with `--remove`; log `logs/daily.log`, report `reports/latest.md`.
+
+## Site languages and data release
+
+- Page texts: `site/i18n/{en,hy,ru}.json`; `pytest tests/test_i18n.py` keeps keys and placeholders identical. Remove the "machine translation" note of the Armenian page by setting `hy_machine_translation_note` to `false` in `site/config.json`.
+- Pages needs Settings > Pages > Source = "GitHub Actions" (workflow `pages.yml`, runs after `daily`).
+- Data release: `python -m apw.release data/processed release/data-v1 data-v1` builds CSV.gz + Parquet + README + SHA256SUMS (it refuses to run if a flag column is present or an individual entrepreneur is not masked) and prints the `gh release create` command.

@@ -1,0 +1,91 @@
+{
+ "population": "awarded tenders",
+ "ratio": 10.0,
+ "tenders": {
+  "awarded": 23950,
+  "with_implausible_bid": 8645,
+  "pct": 36.1
+ },
+ "lots": {
+  "with_bids": 291028,
+  "with_implausible_bid": 83363,
+  "pct": 28.64
+ },
+ "bids": {
+  "all": 830737,
+  "implausible": 127573,
+  "pct": 15.36,
+  "implausible_rejected_pct": 99.8
+ },
+ "by_year": {
+  "min_tenders_per_row": 100,
+  "rows": [
+   {
+    "year": 2021,
+    "tenders": 1608,
+    "with_implausible_bid": 147,
+    "pct": 9.14,
+    "implausible_bids": 1882
+   },
+   {
+    "year": 2022,
+    "tenders": 3509,
+    "with_implausible_bid": 851,
+    "pct": 24.25,
+    "implausible_bids": 10559
+   },
+   {
+    "year": 2023,
+    "tenders": 3501,
+    "with_implausible_bid": 1075,
+    "pct": 30.71,
+    "implausible_bids": 14268
+   },
+   {
+    "year": 2024,
+    "tenders": 4761,
+    "with_implausible_bid": 1568,
+    "pct": 32.93,
+    "implausible_bids": 21112
+   },
+   {
+    "year": 2025,
+    "tenders": 5688,
+    "with_implausible_bid": 2660,
+    "pct": 46.77,
+    "implausible_bids": 41832
+   },
+   {
+    "year": 2026,
+    "tenders": 4872,
+    "with_implausible_bid": 2344,
+    "pct": 48.11,
+    "implausible_bids": 37920
+   }
+  ],
+  "not_shown_too_few_tenders": [
+   {
+    "year": 2019,
+    "tenders": 10,
+    "with_implausible_bid": 0,
+    "pct": 0.0,
+    "implausible_bids": 0
+   },
+   {
+    "year": 2020,
+    "tenders": 1,
+    "with_implausible_bid": 0,
+    "pct": 0.0,
+    "implausible_bids": 0
+   }
+  ]
+ },
+ "concentration": {
+  "companies": 612,
+  "bids_by_companies": 105174,
+  "firms_for_50pct_of_bids": 20,
+  "firms_for_90pct_of_bids": 94,
+  "top10_firms_pct_of_bids": 34.16,
+  "bids_by_individual_entrepreneurs_not_counted_here": 22399
+ }
+}

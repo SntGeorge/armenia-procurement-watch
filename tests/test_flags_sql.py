@@ -24,7 +24,7 @@ LOW = {"min_lots_for_buyer_ranking": 1,
        "low_price_drop": {"max_drop_pct": 60.0, "min_valid_bids": 2},
        "single_bid_no_drop": {"max_drop_pct": 60.0},
        "short_submission": {"min_days": 10.0, "floor_days": 7.0, "buyer_min_tenders": 1, "buyer_min_share": 0.3},
-       "junk_bid": {"ratio": 5.0}}
+       "implausible_bid": {"ratio": 5.0}}
 
 
 def make_raw(tmp_path: Path) -> tuple[Path, list]:
@@ -85,7 +85,7 @@ def test_sql_flags_equal_python_flags(data, tmp_path, override):
     if override is not None:                                                    # the low thresholds exercise every flag
         e = sql["extra_flags"]
         assert e["repeat_winner"]["pairs_flagged"] > 0 and e["co_bidding"]["pairs_flagged"] > 0
-        assert e["low_price_drop"]["flagged"] > 0 and e["short_submission"]["flagged"] > 0 and e["junk_bid"]["junk_bids"] > 0
+        assert e["low_price_drop"]["flagged"] > 0 and e["short_submission"]["flagged"] > 0 and e["implausible_bid"]["implausible_bids"] > 0
 
 
 def test_sql_main_writes_the_same_files_as_python_main(data, tmp_path, monkeypatch):

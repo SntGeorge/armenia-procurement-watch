@@ -1,6 +1,6 @@
 {
   "min_lots_for_buyer_ranking": 20,
-  "junk_bid": {
+  "implausible_bid": {
     "ratio": 10.0
   },
   "repeat_winner": {

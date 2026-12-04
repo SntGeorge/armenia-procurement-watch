@@ -92,22 +92,22 @@ def vbid(place, value, vat, est, rejected=False, supplier=1):
                estimated_currency="AMD", last_currency="AMD", participant_status="Rejected" if rejected else "", rejected=rejected)
 
 
-def test_junk_bid_is_not_a_participant():
+def test_implausible_bid_is_not_a_participant():
     cfg = load_config(None)
-    from apw.flags_extra import is_junk
-    assert is_junk(pbid(1, 1, 1000, 100), cfg) is True and not is_junk(pbid(1, 1, 999, 100), cfg)       # exactly 10x
-    assert not is_junk(pbid(1, 1, 5000, 0), cfg)                                                           # estimate 0: not comparable
+    from apw.flags_extra import is_implausible
+    assert is_implausible(pbid(1, 1, 1000, 100), cfg) is True and not is_implausible(pbid(1, 1, 999, 100), cfg)       # exactly 10x
+    assert not is_implausible(pbid(1, 1, 5000, 0), cfg)                                                           # estimate 0: not comparable
     b = pbid(1, 1, 5000, 100)
     b.last_currency = "USD"
-    assert not is_junk(b, cfg)
+    assert not is_implausible(b, cfg)
     # tid 37603 lot 7: estimate 60000, winner 60000, two rejected bids of 8e8 and 5.76e11 -> ONE real participant
     f = lot_flags([pbid(7, 1, 60000, 60000), pbid(7, 2, 800000000, 60000, True), pbid(7, 3, 576000000000, 60000, True)])
-    assert f["n_submitted_raw"] == 3 and f["n_junk"] == 2 and f["n_submitted"] == 1
+    assert f["n_submitted_raw"] == 3 and f["n_implausible"] == 2 and f["n_submitted"] == 1
     assert f["single_bid"] and not f["eliminated_to_one"] and f["outcome"] == "won"
     # a real rejected bid keeps eliminated_to_one
     f = lot_flags([pbid(7, 1, 60000, 60000), pbid(7, 2, 70000, 60000, True)])
     assert f["eliminated_to_one"] and not f["single_bid"]
-    # only junk bids: nobody real took part
+    # only implausible bids: nobody real took part
     f = lot_flags([pbid(7, 1, 900000, 60000, True)])
     assert f["n_submitted"] == 0 and f["outcome"] == "no_valid_bid" and not f["single_bid"]
 
@@ -120,7 +120,7 @@ def test_tid_16951_lot_20_cheaper_rejected_places_follow_value_without_vat():
     assert bids[0].last_price > bids[1].last_price
     f = lot_flags(bids)
     assert f["outcome"] == "winner_unclear" and f["n_submitted"] == 3 and f["n_valid"] == 1
-    assert f["eliminated_to_one"] and f["n_cheaper_rejected"] == 1 and f["n_junk"] == 0
+    assert f["eliminated_to_one"] and f["n_cheaper_rejected"] == 1 and f["n_implausible"] == 0
     # the estimate is compared with the price incl. VAT: 260000 > 250000 so place 3 is not a "cheaper" rejection by definition
     assert vbid(3, 260000, 0, 250000).last_price > D(250000)
     # a rejected bid above the estimate (incl. VAT) is not flagged even if its value without VAT is below the winner's
@@ -136,7 +136,7 @@ def test_single_bid_no_drop_combination():
     assert lot_flags([pbid(1, 1, 990, 1000)], cfg)["single_bid_no_drop"] is False      # exactly 1 %: not below the threshold
     assert lot_flags([pbid(1, 1, 1000, 1000), pbid(1, 2, 1000, 1000)], cfg)["single_bid_no_drop"] is False  # two real bidders
     assert lot_flags([pbid(1, 1, 80, 0)], cfg)["single_bid_no_drop"] is False          # no comparable estimate
-    # junk bids do not make it a competition: one real bidder remains
+    # implausible bids do not make it a competition: one real bidder remains
     assert lot_flags([pbid(1, 1, 1000, 1000), pbid(1, 2, 50000, 1000, True)], cfg)["single_bid_no_drop"] is True
 
 
@@ -153,14 +153,14 @@ def test_low_price_drop_needs_winner_and_enough_valid_bids():
 def test_config_defaults_override_and_validation(tmp_path):
     assert load_config(tmp_path / "missing.json") == DEFAULTS
     f = tmp_path / "c.json"
-    f.write_text('{"junk_bid": {"ratio": 5}}')
+    f.write_text('{"implausible_bid": {"ratio": 5}}')
     c = load_config(f)
-    assert c["junk_bid"]["ratio"] == 5 and c["low_price_drop"] == DEFAULTS["low_price_drop"]
-    f.write_text('{"junk_bid": {"ratioo": 5}}')
+    assert c["implausible_bid"]["ratio"] == 5 and c["low_price_drop"] == DEFAULTS["low_price_drop"]
+    f.write_text('{"implausible_bid": {"ratioo": 5}}')
     import pytest
     with pytest.raises(ValueError):
         load_config(f)
-    f.write_text('{"junk_bid": {"ratio": -1}}')
+    f.write_text('{"implausible_bid": {"ratio": -1}}')
     with pytest.raises(ValueError):
         load_config(f)
 
@@ -228,7 +228,7 @@ def test_real_page_tid_16951_lot_20():
     # places follow the value without VAT, the estimate is compared with the price incl. VAT
     assert [b.last_value for b in bids] == sorted(b.last_value for b in bids) and bids[0].last_price > bids[1].last_price
     f = lot_flags(bids)
-    assert f["outcome"] == "winner_unclear" and f["eliminated_to_one"] and f["n_cheaper_rejected"] == 1 and f["n_junk"] == 0
+    assert f["outcome"] == "winner_unclear" and f["eliminated_to_one"] and f["n_cheaper_rejected"] == 1 and f["n_implausible"] == 0
     s = analyse_results([r])
     row = [x for x in s["_lots"] if x["lot_no"] == 20][0]
     assert row["flags"] == "eliminated_to_one;cheaper_rejected" and row["n_cheaper_rejected"] == 1
@@ -258,3 +258,14 @@ def test_submission_days_needs_both_times():
     from apw.flags_extra import submission_days
     assert submission_days(SimpleNamespace(publish_time=datetime(2026, 1, 1), bid_end_time=datetime(2026, 1, 9))) == 8.0
     assert submission_days(SimpleNamespace(publish_time=None, bid_end_time=datetime(2026, 1, 9))) is None
+
+
+def test_old_config_keys_still_work(tmp_path):
+    f = tmp_path / "c.json"
+    f.write_text('{"junk_bid": {"ratio": 7}, "junk_profile": {"top_n": 3}}', encoding="utf-8")
+    cfg = load_config(f)
+    assert cfg["implausible_bid"]["ratio"] == 7 and cfg["implausible_profile"]["top_n"] == 3 and "junk_bid" not in cfg
+    f.write_text('{"junk_bid": {"ratio": 7}, "implausible_bid": {"ratio": 8}}', encoding="utf-8")
+    import pytest as _pt
+    with _pt.raises(ValueError):
+        load_config(f)

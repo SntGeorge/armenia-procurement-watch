@@ -1,139 +1,227 @@
-// Armenia Procurement Watch: no frameworks. Reads data/*.json and draws SVG charts. All numbers come from the JSON files.
+// Armenia Procurement Watch: no frameworks, no build. Texts live in i18n/<lang>.json, numbers in data/*.json; charts are drawn as SVG.
 (function () {
   "use strict";
-  var FILES = ["summary", "by_year", "by_type", "price_drop", "completeness"];
+  var FILES = ["summary", "by_year", "by_type", "price_drop", "implausible", "completeness"];
+  var LANGS = ["en", "hy", "ru"];
+  var LOCALE = { en: "en-US", hy: "hy-AM", ru: "ru-RU" };
   var COL = { single: "#b5472f", elim: "#e0a458", comp: "#2f6f8f" };
   var NS = "http://www.w3.org/2000/svg";
+  var BIN_LABELS = ["0–1%", "1–5%", "5–10%", "10–20%", "20–30%", "30–50%", "50%+"];
+  var state = { data: null, strings: {}, lang: "en", config: { default_language: "en", hy_machine_translation_note: true } };
 
+  // ---------- helpers
+  function store(op, key, val) { try { return op === "get" ? window.localStorage.getItem(key) : window.localStorage.setItem(key, val); } catch (e) { return null; } }
+  function nf(v, d) { return Number(v).toLocaleString(LOCALE[state.lang], { minimumFractionDigits: d, maximumFractionDigits: d }); }
   var FMT = {
-    int: function (v) { return Number(v).toLocaleString("en-US"); },
-    pct1: function (v) { return Number(v).toFixed(1) + "%"; },
-    pct2: function (v) { return Number(v).toFixed(2) + "%"; }
+    int: function (v) { return nf(v, 0); },
+    pct1: function (v) { return nf(v, 1) + "%"; },
+    date: function (v) {
+      var d = new Date(v + "T00:00:00Z");
+      return isNaN(d) ? v : d.toLocaleDateString(LOCALE[state.lang], { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+    }
   };
-
+  function lookup(path, params) {
+    if (params && Object.prototype.hasOwnProperty.call(params, path)) { return params[path]; }
+    var p = path.split("."), v = state.data[p[0]];
+    for (var i = 1; v != null && i < p.length; i++) { v = v[p[i]]; }
+    return v;
+  }
+  function fill(str, params) {
+    return str.replace(/\{([^}|]+)(?:\|(\w+))?\}/g, function (m, path, f) {
+      var v = lookup(path, params);
+      if (v == null) { return m; }
+      return f ? FMT[f](v) : String(v);
+    });
+  }
+  function t(key, params) { var s = state.strings[key]; return s == null ? key : fill(s, params); }
   function el(name, attrs, text) {
     var e = document.createElementNS(NS, name);
     for (var k in attrs) { e.setAttribute(k, attrs[k]); }
     if (text !== undefined) { e.textContent = text; }
     return e;
   }
-  function svg(w, h) { return el("svg", { viewBox: "0 0 " + w + " " + h, preserveAspectRatio: "xMidYMid meet" }); }
   function niceMax(v, step) { return Math.max(step, Math.ceil(v / step) * step); }
+  function clear(id) { var n = document.getElementById(id); while (n.firstChild) { n.removeChild(n.firstChild); } return n; }
+  function width(node) { return Math.max(300, Math.floor(node.clientWidth - 20)); }
 
-  function legend(root, items, x, y) {
-    items.forEach(function (it, i) {
-      root.appendChild(el("rect", { x: x + i * 190, y: y - 11, width: 14, height: 14, fill: it[1], rx: 2 }));
-      root.appendChild(el("text", { x: x + i * 190 + 20, y: y, "font-size": 13 }, it[0]));
+  // legend that wraps to several lines; returns the y below it
+  function legend(root, items, W, x0, y0) {
+    var x = x0, y = y0;
+    items.forEach(function (it) {
+      var w = it[0].length * 7.6 + 34;
+      if (x + w > W && x > x0) { x = x0; y += 20; }
+      root.appendChild(el("rect", { x: x, y: y - 11, width: 13, height: 13, fill: it[1], rx: 2 }));
+      root.appendChild(el("text", { x: x + 19, y: y, "font-size": 13 }, it[0]));
+      x += w;
     });
+    return y + 14;
   }
-
-  function axisY(root, max, step, x0, x1, y0, h, unit) {
+  function axisY(root, max, step, x0, x1, y0, h) {
     for (var v = 0; v <= max; v += step) {
       var y = y0 + h - (v / max) * h;
       root.appendChild(el("line", { x1: x0, x2: x1, y1: y, y2: y, stroke: "#e4e4dc" }));
-      root.appendChild(el("text", { x: x0 - 8, y: y + 4, "text-anchor": "end", "font-size": 12, "class": "muted" }, v + unit));
+      root.appendChild(el("text", { x: x0 - 6, y: y + 4, "text-anchor": "end", "font-size": 11, "class": "muted" }, v + "%"));
     }
   }
+  function svg(W, H) { return el("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H }); }
 
-  // stacked columns by year
-  function chartYear(d) {
-    var rows = d.rows, W = 760, H = 360, L = 52, R = 10, T = 44, B = 56, ph = H - T - B, pw = W - L - R;
-    var s = svg(W, H), max = niceMax(Math.max.apply(null, rows.map(function (r) { return r.one_valid_bid_pct; })), 10);
-    legend(s, [["Single bid", COL.single], ["All but one rejected", COL.elim]], L, 20);
-    axisY(s, max, 10, L, W - R, T, ph, "%");
-    var slot = pw / rows.length, bw = Math.min(70, slot * 0.62);
+  // ---------- charts
+  function chartYear() {
+    var d = state.data.by_year, rows = d.rows, box = clear("chart-year"), W = width(box), L = 38, R = 6;
+    var s = svg(W, 100), max = niceMax(Math.max.apply(null, rows.map(function (r) { return r.one_valid_bid_pct; })), 10);
+    var T = legend(s, [[t("chart.single"), COL.single], [t("chart.elim"), COL.elim]], W, L, 16) + 20, ph = 220, B = 46, H = T + ph + B;
+    s.setAttribute("viewBox", "0 0 " + W + " " + H); s.setAttribute("height", H);
+    axisY(s, max, 10, L, W - R, T, ph);
+    var slot = (W - L - R) / rows.length, bw = Math.min(70, slot * 0.7), yb = T + ph, narrow = slot < 90;
     rows.forEach(function (r, i) {
-      var x = L + i * slot + (slot - bw) / 2, h1 = r.single_bid_pct / max * ph, h2 = r.eliminated_to_one_pct / max * ph, yb = T + ph;
+      var x = L + i * slot + (slot - bw) / 2, h1 = r.single_bid_pct / max * ph, h2 = r.eliminated_to_one_pct / max * ph;
       s.appendChild(el("rect", { x: x, y: yb - h1, width: bw, height: h1, fill: COL.single }));
       s.appendChild(el("rect", { x: x, y: yb - h1 - h2, width: bw, height: h2, fill: COL.elim }));
-      if (h1 > 18) { s.appendChild(el("text", { x: x + bw / 2, y: yb - h1 / 2 + 4, "text-anchor": "middle", "font-size": 12, fill: "#fff", style: "fill:#fff" }, r.single_bid_pct.toFixed(1))); }
-      if (h2 > 18) { s.appendChild(el("text", { x: x + bw / 2, y: yb - h1 - h2 / 2 + 4, "text-anchor": "middle", "font-size": 12 }, r.eliminated_to_one_pct.toFixed(1))); }
-      s.appendChild(el("text", { x: x + bw / 2, y: yb - h1 - h2 - 6, "text-anchor": "middle", "font-size": 13, "font-weight": 600 }, r.one_valid_bid_pct.toFixed(1) + "%"));
-      s.appendChild(el("text", { x: x + bw / 2, y: yb + 18, "text-anchor": "middle", "font-size": 13 }, String(r.year)));
-      s.appendChild(el("text", { x: x + bw / 2, y: yb + 35, "text-anchor": "middle", "font-size": 11, "class": "muted" }, FMT.int(r.lots) + " lots"));
+      if (h1 > 16) { s.appendChild(el("text", { x: x + bw / 2, y: yb - h1 / 2 + 4, "text-anchor": "middle", "font-size": 11, style: "fill:#fff" }, nf(r.single_bid_pct, 1))); }
+      if (h2 > 16) { s.appendChild(el("text", { x: x + bw / 2, y: yb - h1 - h2 / 2 + 4, "text-anchor": "middle", "font-size": 11 }, nf(r.eliminated_to_one_pct, 1))); }
+      s.appendChild(el("text", { x: x + bw / 2, y: yb - h1 - h2 - 5, "text-anchor": "middle", "font-size": 12, "font-weight": 600 }, nf(r.one_valid_bid_pct, 1) + "%"));
+      var star = d.possibly_incomplete_years.indexOf(r.year) >= 0 ? "*" : "";
+      s.appendChild(el("text", { x: x + bw / 2, y: yb + 17, "text-anchor": "middle", "font-size": 13 }, r.year + star));
+      s.appendChild(el("text", { x: x + bw / 2, y: yb + 33, "text-anchor": "middle", "font-size": 10.5, "class": "muted" }, narrow ? nf(r.lots, 0) : t("chart.lots", { n: nf(r.lots, 0) })));
     });
-    document.getElementById("chart-year").appendChild(s);
-    if (d.not_shown_too_few_lots.length) {
-      var n = d.not_shown_too_few_lots.reduce(function (a, r) { return a + r.lots; }, 0);
-      document.getElementById("note-year").textContent = "Not shown (fewer than " + FMT.int(d.min_lots_per_row) + " lots each): " +
-        d.not_shown_too_few_lots.map(function (r) { return r.year; }).join(", ") + ", " + FMT.int(n) + " lots in total. For these years the saved pages hold almost no bids.";
-    }
+    box.appendChild(s);
+    var inc = d.possibly_incomplete_years;
+    document.getElementById("note-year-incomplete").textContent = inc.length ? t("s1.incomplete", { years: inc.join(", ") }) : "";
+    var hid = d.not_shown_too_few_lots;
+    document.getElementById("note-year").textContent = hid.length ? t("s1.hidden", {
+      min: nf(d.min_lots_per_row, 0), years: hid.map(function (r) { return r.year; }).join(", "),
+      lots: nf(hid.reduce(function (a, r) { return a + r.lots; }, 0), 0) }) : "";
   }
 
-  // horizontal stacked bars by type
-  function chartType(d) {
-    var rows = d.rows, W = 760, rowH = 62, T = 40, L = 110, R = 70, H = T + rows.length * rowH + 10, pw = W - L - R;
-    var s = svg(W, H), max = niceMax(Math.max.apply(null, rows.map(function (r) { return r.one_valid_bid_pct; })), 10);
-    legend(s, [["Single bid", COL.single], ["All but one rejected", COL.elim]], L, 20);
+  // horizontal stacked bars by type: label above the bar, so long names never collide
+  function chartType() {
+    var rows = state.data.by_type.rows, box = clear("chart-type"), W = width(box), L = 6, R = 58, rowH = 64;
+    var s = svg(W, 100), max = niceMax(Math.max.apply(null, rows.map(function (r) { return r.one_valid_bid_pct; })), 10);
+    var T = legend(s, [[t("chart.single"), COL.single], [t("chart.elim"), COL.elim]], W, L, 16) + 8, H = T + rows.length * rowH + 4, pw = W - L - R;
+    s.setAttribute("viewBox", "0 0 " + W + " " + H); s.setAttribute("height", H);
     rows.forEach(function (r, i) {
       var y = T + i * rowH, w1 = r.single_bid_pct / max * pw, w2 = r.eliminated_to_one_pct / max * pw;
-      s.appendChild(el("text", { x: L - 10, y: y + 22, "text-anchor": "end", "font-size": 15, "font-weight": 600 }, r.type));
-      s.appendChild(el("text", { x: L - 10, y: y + 40, "text-anchor": "end", "font-size": 11, "class": "muted" }, FMT.int(r.lots) + " lots"));
-      s.appendChild(el("rect", { x: L, y: y + 6, width: w1, height: 34, fill: COL.single }));
-      s.appendChild(el("rect", { x: L + w1, y: y + 6, width: w2, height: 34, fill: COL.elim }));
-      s.appendChild(el("text", { x: L + 8, y: y + 28, "font-size": 13, style: "fill:#fff" }, r.single_bid_pct.toFixed(1)));
-      if (w2 > 34) { s.appendChild(el("text", { x: L + w1 + 8, y: y + 28, "font-size": 13 }, r.eliminated_to_one_pct.toFixed(1))); }
-      s.appendChild(el("text", { x: L + w1 + w2 + 8, y: y + 28, "font-size": 14, "font-weight": 600 }, r.one_valid_bid_pct.toFixed(1) + "%"));
+      s.appendChild(el("text", { x: L, y: y + 14, "font-size": 14, "font-weight": 600 }, t("type." + r.type)));
+      s.appendChild(el("text", { x: W - 4, y: y + 14, "text-anchor": "end", "font-size": 11, "class": "muted" }, t("chart.lots", { n: nf(r.lots, 0) })));
+      s.appendChild(el("rect", { x: L, y: y + 22, width: w1, height: 30, fill: COL.single }));
+      s.appendChild(el("rect", { x: L + w1, y: y + 22, width: w2, height: 30, fill: COL.elim }));
+      s.appendChild(el("text", { x: L + 6, y: y + 42, "font-size": 12, style: "fill:#fff" }, nf(r.single_bid_pct, 1)));
+      if (w2 > 34) { s.appendChild(el("text", { x: L + w1 + 6, y: y + 42, "font-size": 12 }, nf(r.eliminated_to_one_pct, 1))); }
+      s.appendChild(el("text", { x: L + w1 + w2 + 6, y: y + 42, "font-size": 13, "font-weight": 600 }, nf(r.one_valid_bid_pct, 1) + "%"));
     });
-    document.getElementById("chart-type").appendChild(s);
+    box.appendChild(s);
   }
 
-  // grouped columns: winner's price drop, single-bid vs competitive lots
-  function chartDrop(d) {
-    var W = 760, H = 380, L = 52, R = 10, T = 44, B = 56, ph = H - T - B, pw = W - L - R, n = d.bins.length;
-    var s = svg(W, H), max = niceMax(Math.max.apply(null, d.single_bid.pct.concat(d.competitive.pct)), 10);
-    legend(s, [["Lots with one valid bid", COL.single], ["Lots with 2+ valid bids", COL.comp]], L, 20);
-    axisY(s, max, 10, L, W - R, T, ph, "%");
-    var slot = pw / n, bw = Math.min(28, slot * 0.36), yb = T + ph;
-    d.bins.forEach(function (label, i) {
+  function chartDrop() {
+    var d = state.data.price_drop, box = clear("chart-drop"), W = width(box), L = 38, R = 6, n = d.bins.length, ph = 220, B = 50;
+    var s = svg(W, 100), max = niceMax(Math.max.apply(null, d.single_bid.pct.concat(d.competitive.pct)), 10);
+    var T = legend(s, [[t("chart.one_bid"), COL.single], [t("chart.competitive"), COL.comp]], W, L, 16) + 14, H = T + ph + B;
+    s.setAttribute("viewBox", "0 0 " + W + " " + H); s.setAttribute("height", H);
+    axisY(s, max, 10, L, W - R, T, ph);
+    var slot = (W - L - R) / n, bw = Math.min(28, slot * 0.4), yb = T + ph;
+    BIN_LABELS.forEach(function (label, i) {
       [["single_bid", COL.single, -bw - 1], ["competitive", COL.comp, 1]].forEach(function (g) {
         var v = d[g[0]].pct[i], h = v / max * ph, x = L + i * slot + slot / 2 + g[2];
         s.appendChild(el("rect", { x: x, y: yb - h, width: bw, height: h, fill: g[1] }));
-        s.appendChild(el("text", { x: x + bw / 2, y: yb - h - 5, "text-anchor": "middle", "font-size": 11 }, v >= 0.5 ? v.toFixed(0) : (v > 0 ? "<1" : "")));
+        s.appendChild(el("text", { x: x + bw / 2, y: yb - h - 4, "text-anchor": "middle", "font-size": 10.5 }, v >= 0.5 ? nf(v, 0) : (v > 0 ? "<1" : "")));
       });
-      s.appendChild(el("text", { x: L + i * slot + slot / 2, y: yb + 18, "text-anchor": "middle", "font-size": 12 }, label));
+      s.appendChild(el("text", { x: L + i * slot + slot / 2, y: yb + 16, "text-anchor": "middle", "font-size": slot < 46 ? 10 : 12 }, label));
     });
-    s.appendChild(el("text", { x: L + pw / 2, y: H - 8, "text-anchor": "middle", "font-size": 12, "class": "muted" }, "Winning price below the estimate (share of lots in each group)"));
-    document.getElementById("chart-drop").appendChild(s);
+    s.appendChild(el("text", { x: W / 2, y: H - 6, "text-anchor": "middle", "font-size": 11, "class": "muted" }, t("s3.axis")));
+    box.appendChild(s);
   }
 
-  function completeness(c) {
-    var body = document.querySelector("#tbl-comp tbody");
-    [["Tenders", c.tenders], ["Lots", c.lots]].forEach(function (r) {
+  function chartImpl() {
+    var d = state.data.implausible.by_year, rows = d.rows, box = clear("chart-impl"), W = width(box), L = 38, R = 6, ph = 200, B = 46;
+    var s = svg(W, 100), max = niceMax(Math.max.apply(null, rows.map(function (r) { return r.pct; })), 10);
+    var T = legend(s, [[t("chart.tenders_with"), COL.single]], W, L, 16) + 18, H = T + ph + B;
+    s.setAttribute("viewBox", "0 0 " + W + " " + H); s.setAttribute("height", H);
+    axisY(s, max, 10, L, W - R, T, ph);
+    var slot = (W - L - R) / rows.length, bw = Math.min(60, slot * 0.7), yb = T + ph, narrow = slot < 90, inc = state.data.by_year.possibly_incomplete_years;
+    rows.forEach(function (r, i) {
+      var x = L + i * slot + (slot - bw) / 2, h = r.pct / max * ph;
+      s.appendChild(el("rect", { x: x, y: yb - h, width: bw, height: h, fill: COL.single }));
+      s.appendChild(el("text", { x: x + bw / 2, y: yb - h - 5, "text-anchor": "middle", "font-size": 12, "font-weight": 600 }, nf(r.pct, 1) + "%"));
+      s.appendChild(el("text", { x: x + bw / 2, y: yb + 17, "text-anchor": "middle", "font-size": 13 }, r.year + (inc.indexOf(r.year) >= 0 ? "*" : "")));
+      s.appendChild(el("text", { x: x + bw / 2, y: yb + 33, "text-anchor": "middle", "font-size": 10.5, "class": "muted" }, narrow ? nf(r.tenders, 0) : nf(r.tenders, 0)));
+    });
+    box.appendChild(s);
+  }
+
+  function completeness() {
+    var c = state.data.completeness, body = document.querySelector("#tbl-comp tbody");
+    while (body.firstChild) { body.removeChild(body.firstChild); }
+    [["m.tenders", c.tenders], ["m.lots", c.lots]].forEach(function (r) {
       var tr = document.createElement("tr"), d = r[1].difference;
-      [r[0], FMT.int(r[1].ours), FMT.int(r[1].theirs), (d > 0 ? "+" : "") + FMT.int(d)].forEach(function (t) {
-        var td = document.createElement("td"); td.textContent = t; tr.appendChild(td);
+      [t(r[0]), nf(r[1].ours, 0), nf(r[1].theirs, 0), (d > 0 ? "+" : "") + nf(d, 0)].forEach(function (x) {
+        var td = document.createElement("td"); td.textContent = x; tr.appendChild(td);
       });
       body.appendChild(tr);
     });
     var h = c.hypothesis, txt = "";
     if (h) {
-      txt = "We hold more tenders than the portal reports. Our pages also include re-published versions, cancelled tenders, drafts and not-yet-open tenders (" +
-        h.left_out_statuses.join(", ") + "; " + FMT.int(h.tenders_left_out) + " tenders). Without them we have " + FMT.int(h.ours_without_them) +
-        ", " + Math.abs(h.difference_vs_site) + " " + (h.difference_vs_site < 0 ? "fewer" : "more") + " than the portal. We could not confirm how the portal counts. ";
+      txt = t("m.comp_note1", { statuses: h.left_out_statuses.join(", "), left_out: h.tenders_left_out, without: h.ours_without_them,
+        diff: Math.abs(h.difference_vs_site), fewer_more: t(h.difference_vs_site < 0 ? "m.fewer" : "m.more") }) + " ";
     }
-    txt += "Our lot count is " + c.lots.ours_pct_of_theirs.toFixed(1) + "% of the portal's: a tender page lists only lots that received bids, so lots nobody bid on are probably the missing part.";
-    document.getElementById("note-comp").textContent = txt;
+    document.getElementById("note-comp").textContent = txt + t("m.comp_note2", { lots_pct: c.lots.ours_pct_of_theirs });
   }
 
-  function fill(data) {
-    document.querySelectorAll("[data-k]").forEach(function (n) {
-      var path = n.getAttribute("data-k").split("."), v = data[path[0]];
-      for (var i = 1; v != null && i < path.length; i++) { v = v[path[i]]; }
-      if (v == null) { return; }
-      var f = n.getAttribute("data-f");
-      n.textContent = f ? FMT[f](v) : v;
+  // ---------- texts
+  function applyTexts() {
+    document.documentElement.lang = state.lang;
+    document.title = t("meta.title");
+    var meta = document.querySelector('meta[name="description"]'); if (meta) { meta.setAttribute("content", t("meta.description")); }
+    document.getElementById("langs").setAttribute("aria-label", t("ui.language"));
+    Array.prototype.forEach.call(document.querySelectorAll("#langs button"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-lang") === state.lang)); });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n]"), function (n) { n.innerHTML = t(n.getAttribute("data-i18n")); });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n-aria]"), function (n) { n.setAttribute("aria-label", t(n.getAttribute("data-i18n-aria"))); });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-t]"), function (n) { n.textContent = fill(n.getAttribute("data-t")); });
+    document.getElementById("mt-note").hidden = !(state.lang === "hy" && state.config.hy_machine_translation_note);
+  }
+  function render() { applyTexts(); chartYear(); chartType(); chartDrop(); chartImpl(); completeness(); }
+
+  function loadJSON(url) { return fetch(url).then(function (r) { if (!r.ok) { throw new Error(url); } return r.json(); }); }
+  function loadStrings(lang) {
+    if (state.cache && state.cache[lang]) { return Promise.resolve(state.cache[lang]); }
+    return loadJSON("i18n/" + lang + ".json").then(function (s) { state.cache = state.cache || {}; state.cache[lang] = s; return s; });
+  }
+  function setLang(lang, remember) {
+    if (LANGS.indexOf(lang) < 0) { lang = "en"; }
+    return loadStrings(lang).then(function (s) {
+      state.lang = lang; state.strings = s;
+      if (remember) {
+        store("set", "apw_lang", lang);
+        try { var u = new URL(window.location.href); u.searchParams.set("lang", lang); window.history.replaceState(null, "", u.toString()); } catch (e) { /* ignore */ }
+      }
+      if (state.data) { render(); }
     });
   }
+  function initialLang() {
+    var q = null;
+    try { q = new URLSearchParams(window.location.search).get("lang"); } catch (e) { q = null; }
+    if (LANGS.indexOf(q) >= 0) { return q; }
+    var saved = store("get", "apw_lang");
+    if (LANGS.indexOf(saved) >= 0) { return saved; }
+    var nav = ((navigator.language || "en") + "").slice(0, 2).toLowerCase();
+    return LANGS.indexOf(nav) >= 0 ? nav : (LANGS.indexOf(state.config.default_language) >= 0 ? state.config.default_language : "en");
+  }
 
-  Promise.all(FILES.map(function (f) { return fetch("data/" + f + ".json").then(function (r) { if (!r.ok) { throw new Error(f); } return r.json(); }); }))
-    .then(function (all) {
-      var data = {}; FILES.forEach(function (f, i) { data[f] = all[i]; });
-      fill(data); chartYear(data.by_year); chartType(data.by_type); chartDrop(data.price_drop); completeness(data.completeness);
-    })
+  Array.prototype.forEach.call(document.querySelectorAll("#langs button"), function (b) {
+    b.addEventListener("click", function () { setLang(b.getAttribute("data-lang"), true); });
+  });
+  var resizeTimer = null, lastW = 0;
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { var w = document.getElementById("chart-year").clientWidth; if (state.data && w !== lastW) { lastW = w; render(); } }, 200);
+  });
+
+  loadJSON("config.json").catch(function () { return state.config; }).then(function (c) { state.config = c; })
+    .then(function () { return Promise.all(FILES.map(function (f) { return loadJSON("data/" + f + ".json"); })); })
+    .then(function (all) { state.data = {}; FILES.forEach(function (f, i) { state.data[f] = all[i]; }); return setLang(initialLang(), false); })
+    .then(function () { lastW = document.getElementById("chart-year").clientWidth; })
     .catch(function (e) {
       var p = document.createElement("p"); p.className = "warn";
-      p.textContent = "Could not load the data files (" + e.message + "). Open the page through a web server, not as a local file.";
+      p.textContent = (state.strings["ui.load_error"] || "Could not load the data files ({error}). Open the page through a web server, not as a local file.").replace("{error}", e.message);
       document.querySelector("main").insertBefore(p, document.querySelector(".hero"));
     });
 })();

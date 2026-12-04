@@ -1,4 +1,4 @@
-"""Red flags, second batch: junk bids (information), cheaper bid rejected, small price drop, repeat winner, co-bidding.
+"""Red flags, second batch: implausible bids (information), cheaper bid rejected, small price drop, repeat winner, co-bidding.
 
 Every flag is a RISK INDICATOR, not proof. Thresholds come from ``config/flags.json`` (see ``apw.flags_config``);
 formulas and caveats are in ``docs/flags.md``. Functions here are pure: they take parsed bids and a config dict.
@@ -34,18 +34,18 @@ def winner_of(bids: list[Bid]) -> Bid | None:
     return None
 
 
-# --------------------------------------------------------------------------- junk bids
+# --------------------------------------------------------------------------- implausible bids
 # Price basis (checked on the data, see docs/flags.md): the ESTIMATE is compared with the bid's price INCLUDING VAT
 # (`last_price`; no winner with VAT is above the estimate); the PLACES on the site are ranked by the value WITHOUT VAT
 # (`last_value`; 100% of multi-bid lots). So "above the estimate" uses last_price, "cheaper than" uses last_value.
-def is_junk(b: Bid, cfg: dict) -> bool:
-    """Junk bid: last price (incl. VAT) at least ``junk_bid.ratio`` times the estimate, same currency. Not a participant."""
-    return _comparable(b) and b.last_price >= Decimal(str(cfg["junk_bid"]["ratio"])) * b.estimated_price
+def is_implausible(b: Bid, cfg: dict) -> bool:
+    """Implausible bid: last price (incl. VAT) at least ``implausible_bid.ratio`` times the estimate, same currency. Not a participant."""
+    return _comparable(b) and b.last_price >= Decimal(str(cfg["implausible_bid"]["ratio"])) * b.estimated_price
 
 
-def split_junk(bids: list[Bid], cfg: dict) -> tuple[list[Bid], list[Bid]]:
-    real = [b for b in bids if not is_junk(b, cfg)]
-    return real, [b for b in bids if is_junk(b, cfg)]
+def split_implausible(bids: list[Bid], cfg: dict) -> tuple[list[Bid], list[Bid]]:
+    real = [b for b in bids if not is_implausible(b, cfg)]
+    return real, [b for b in bids if is_implausible(b, cfg)]
 
 
 def best_valid(bids: list[Bid]) -> Bid | None:
@@ -160,7 +160,7 @@ def repeat_winners(results: list[ParseResult], synonyms: dict[str, str] | None, 
             continue
         buyer = normalize(r.tender.procurer or "", synonyms)
         for bids in lots_of(r).values():
-            w = winner_of(split_junk(bids, cfg)[0])
+            w = winner_of(split_implausible(bids, cfg)[0])
             if w is None:
                 continue
             if buyer.ambiguous:
@@ -209,7 +209,7 @@ def co_bidding(results: list[ParseResult], synonyms: dict[str, str] | None, cfg:
     for r in results:
         if status_group(r.tender.status) != "awarded":
             continue
-        real = split_junk(r.bids, cfg)[0]  # junk bids are not participants
+        real = split_implausible(r.bids, cfg)[0]  # implausible bids are not participants
         parts = frozenset(b.supplier_id for b in real if b.supplier_id is not None and not b.is_individual_entrepreneur)
         for b in real:
             if b.supplier_id is not None and not b.is_individual_entrepreneur:

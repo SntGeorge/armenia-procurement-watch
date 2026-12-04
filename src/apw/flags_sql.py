@@ -54,30 +54,30 @@ def _reference_tables(con, synonyms) -> None:
 
 
 def _lot_tables(con, cfg) -> None:
-    """Junk split, lot counts, winner, best valid bid, cheaper-rejected count, price drop: the lot-level formulas."""
-    ratio = _dec(cfg["junk_bid"]["ratio"])
+    """Implausible split, lot counts, winner, best valid bid, cheaper-rejected count, price drop: the lot-level formulas."""
+    ratio = _dec(cfg["implausible_bid"]["ratio"])
     con.execute(f"""CREATE TEMP TABLE bj AS
-        SELECT *, (comparable AND last_price >= {ratio} * estimated_price) AS junk FROM (
+        SELECT *, (comparable AND last_price >= {ratio} * estimated_price) AS implausible FROM (
             SELECT *, (estimated_price IS NOT NULL AND estimated_price > 0 AND last_price IS NOT NULL
                        AND coalesce(estimated_currency, 'AMD') = coalesce(last_currency, 'AMD')) AS comparable FROM bids)""")
     con.execute("""CREATE TEMP TABLE lot AS
         SELECT tid, lot_no, count(*) AS n_raw,
-               count(*) FILTER (WHERE junk) AS n_junk,
-               count(*) FILTER (WHERE junk AND NOT rejected) AS n_junk_valid,
-               count(*) FILTER (WHERE NOT junk) AS n_sub,
-               count(*) FILTER (WHERE NOT junk AND NOT rejected) AS n_valid,
-               count(*) FILTER (WHERE NOT junk AND NOT rejected AND place = 1) AS n_p1
+               count(*) FILTER (WHERE implausible) AS n_implausible,
+               count(*) FILTER (WHERE implausible AND NOT rejected) AS n_implausible_valid,
+               count(*) FILTER (WHERE NOT implausible) AS n_sub,
+               count(*) FILTER (WHERE NOT implausible AND NOT rejected) AS n_valid,
+               count(*) FILTER (WHERE NOT implausible AND NOT rejected AND place = 1) AS n_p1
         FROM bj GROUP BY tid, lot_no""")
     con.execute("""CREATE TEMP TABLE winner AS
         SELECT DISTINCT ON (tid, lot_no) tid, lot_no, estimated_price AS est, last_price AS price, comparable,
                supplier_id, supplier_name, is_individual_entrepreneur AS is_ie
-        FROM bj WHERE NOT junk AND NOT rejected AND place = 1 ORDER BY tid, lot_no, row_no""")
+        FROM bj WHERE NOT implausible AND NOT rejected AND place = 1 ORDER BY tid, lot_no, row_no""")
     con.execute("""CREATE TEMP TABLE ref AS
         SELECT DISTINCT ON (tid, lot_no) tid, lot_no, last_value, last_currency
-        FROM bj WHERE NOT junk AND NOT rejected ORDER BY tid, lot_no, place NULLS LAST, row_no""")
+        FROM bj WHERE NOT implausible AND NOT rejected ORDER BY tid, lot_no, place NULLS LAST, row_no""")
     con.execute("""CREATE TEMP TABLE cheap AS
         SELECT b.tid, b.lot_no, count(*) AS n FROM bj b JOIN ref r USING (tid, lot_no)
-        WHERE NOT b.junk AND b.rejected AND b.last_value IS NOT NULL AND r.last_value IS NOT NULL AND b.last_value < r.last_value
+        WHERE NOT b.implausible AND b.rejected AND b.last_value IS NOT NULL AND r.last_value IS NOT NULL AND b.last_value < r.last_value
           AND b.comparable AND b.last_price <= b.estimated_price
           AND coalesce(b.last_currency, 'AMD') = coalesce(r.last_currency, 'AMD')
         GROUP BY b.tid, b.lot_no""")
@@ -113,7 +113,7 @@ def analyse_connection(con, synonyms: dict[str, str] | None, cfg: dict) -> dict:
     by_grp = {r[0]: r for r in rows}
     for g in ("awarded", "evaluation"):
         r = by_grp.get(g, (g, 0, 0, 0, 0, 0, 0, 0, 0))
-        c = Counter({"tenders": tenders.get(g, 0), "lots_with_bids": r[1], "lots_only_junk_bids": r[2], "outcome_no_valid_bid": r[3],
+        c = Counter({"tenders": tenders.get(g, 0), "lots_with_bids": r[1], "lots_only_implausible_bids": r[2], "outcome_no_valid_bid": r[3],
                      "lots_with_valid_bid": r[4], "single_bid": r[5], "eliminated_to_one": r[6], "single_bid_no_drop": r[7],
                      "cheaper_rejected": r[8]})
         c["outcome_no_valid_bid"] = r[3]
@@ -139,23 +139,23 @@ def analyse_connection(con, synonyms: dict[str, str] | None, cfg: dict) -> dict:
     summary["by_tender_status"] = dict(sorted(by_status.items(), key=lambda kv: -kv[1]["lots_with_valid_bid"]))
 
     # ---- extra counters (awarded)
-    e = con.execute("""SELECT count(*), count(*) FILTER (WHERE n_junk > 0), coalesce(sum(n_junk), 0), coalesce(sum(n_junk_valid), 0),
-                              count(*) FILTER (WHERE n_junk > 0 AND n_valid = 0), count(*) FILTER (WHERE n_junk > 0 AND n_valid = 1),
-                              count(*) FILTER (WHERE n_junk > 0 AND n_valid >= 2), count(*) FILTER (WHERE in_drop_pop),
+    e = con.execute("""SELECT count(*), count(*) FILTER (WHERE n_implausible > 0), coalesce(sum(n_implausible), 0), coalesce(sum(n_implausible_valid), 0),
+                              count(*) FILTER (WHERE n_implausible > 0 AND n_valid = 0), count(*) FILTER (WHERE n_implausible > 0 AND n_valid = 1),
+                              count(*) FILTER (WHERE n_implausible > 0 AND n_valid >= 2), count(*) FILTER (WHERE in_drop_pop),
                               count(*) FILTER (WHERE low_drop), count(*) FILTER (WHERE single AND has_drop), count(*) FILTER (WHERE sbnd),
                               count(*) FILTER (WHERE n_sub > n_valid AND n_valid > 0), count(*) FILTER (WHERE n_valid > 0 AND n_cheap > 0)
                        FROM lotf WHERE grp = 'awarded'""").fetchone()
-    extra = Counter({"lots_with_bids": e[0], "junk_lots": e[1], "junk_bids": int(e[2]), "junk_bids_not_rejected": int(e[3]),
-                     "junk_lots_real_valid_0": e[4], "junk_lots_real_valid_1": e[5], "junk_lots_real_valid_2plus": e[6],
+    extra = Counter({"lots_with_bids": e[0], "implausible_lots": e[1], "implausible_bids": int(e[2]), "implausible_bids_not_rejected": int(e[3]),
+                     "implausible_lots_real_valid_0": e[4], "implausible_lots_real_valid_1": e[5], "implausible_lots_real_valid_2plus": e[6],
                      "drop_population": e[7], "low_price_drop": e[8], "sbnd_population": e[9], "sbnd": e[10],
                      "rejected_population": e[11], "cheaper_rejected": e[12]})
     drops = [d for (d,) in con.execute("SELECT drop_pct FROM lotf WHERE grp = 'awarded' AND has_drop ORDER BY drop_pct").fetchall()]
 
     # ---- flagged lots (private rows)
     lots_rows = []
-    for (tid, code, lot_no, bname, n_raw, n_sub, n_valid, outcome, single, elim, low, sbnd, n_cheap, drop, n_junk, sup, ie) in con.execute("""
+    for (tid, code, lot_no, bname, n_raw, n_sub, n_valid, outcome, single, elim, low, sbnd, n_cheap, drop, n_implausible, sup, ie) in con.execute("""
             SELECT l.tid, l.code, l.lot_no, l.bname, l.n_raw, l.n_sub, l.n_valid, l.outcome, l.single, l.elim, l.low_drop, l.sbnd, l.n_cheap,
-                   l.drop_pct, l.n_junk, f.supplier_id, f.is_ie
+                   l.drop_pct, l.n_implausible, f.supplier_id, f.is_ie
             FROM lotf l LEFT JOIN first_valid f USING (tid, lot_no)
             WHERE l.grp = 'awarded' AND (l.single OR l.elim OR l.low_drop OR l.sbnd OR l.n_cheap > 0)
             ORDER BY l.tid, l.lot_no""").fetchall():
@@ -164,7 +164,7 @@ def analyse_connection(con, synonyms: dict[str, str] | None, cfg: dict) -> dict:
             names.append("cheaper_rejected")
         lots_rows.append({"tid": tid, "code": code, "lot_no": lot_no, "buyer": bname, "n_submitted_raw": n_raw, "n_submitted_real": n_sub,
                           "n_valid": n_valid, "outcome": outcome, "flags": ";".join(names),
-                          "drop_pct": "" if drop is None else round(drop, 2), "n_junk_bids": n_junk, "n_cheaper_rejected": n_cheap,
+                          "drop_pct": "" if drop is None else round(drop, 2), "n_implausible_bids": n_implausible, "n_cheaper_rejected": n_cheap,
                           "valid_supplier_id": "" if sup is None or ie else (sup or "")})
 
     rw_summary, rw_pairs = _repeat_winners(con, cfg)
@@ -214,9 +214,9 @@ def _co_bidding(con, cfg) -> tuple[dict, list[dict]]:
     min_joint = int(c["min_joint_tenders"])
     con.execute("""CREATE TEMP TABLE tp AS
         SELECT DISTINCT b.tid, b.supplier_id AS sid FROM bj b JOIN tinfo t USING (tid)
-        WHERE t.grp = 'awarded' AND NOT b.junk AND b.supplier_id IS NOT NULL AND NOT b.is_individual_entrepreneur""")
+        WHERE t.grp = 'awarded' AND NOT b.implausible AND b.supplier_id IS NOT NULL AND NOT b.is_individual_entrepreneur""")
     names = dict(con.execute("""SELECT b.supplier_id, arg_min(b.supplier_name, b.tid * 100000 + b.row_no) FROM bj b JOIN tinfo t USING (tid)
-                                WHERE t.grp = 'awarded' AND NOT b.junk AND b.supplier_id IS NOT NULL AND NOT b.is_individual_entrepreneur
+                                WHERE t.grp = 'awarded' AND NOT b.implausible AND b.supplier_id IS NOT NULL AND NOT b.is_individual_entrepreneur
                                 GROUP BY b.supplier_id""").fetchall())
     skipped = con.execute(f"SELECT count(*) FROM (SELECT tid FROM tp GROUP BY tid HAVING count(*) > {MAX_PARTICIPANTS_FOR_PAIRS})").fetchone()[0]
     con.execute(f"""CREATE TEMP TABLE tp2 AS

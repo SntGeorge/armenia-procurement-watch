@@ -11,7 +11,7 @@ The lot is judged by its own bids (`outcomes.py`), not by the tender status. The
 - **Formula:** exactly one bid submitted in the lot and it was not rejected (outcome `won`).
 - **Threshold:** `n_submitted == 1 and n_valid == 1`. The headline number is the share of such lots among lots with a valid bid.
   Per buyer, only buyers with at least 20 lots are ranked.
-  Junk bids (see 3) are not counted as submitted.
+  Implausible bids (see 3) are not counted as submitted.
 - **Caveat:** niche goods, tiny lots, regional buyers and short deadlines give single bids without any wrongdoing; compare a buyer with
   buyers of the same size and type before reading anything into the share. This is the closest equivalent of OCP's R018 on our data;
   the Cardinal version on OCDS is still to do.
@@ -35,16 +35,16 @@ The summary prints the thresholds it was computed with. Changing a threshold cha
   with `value <= estimate < price` 20,712 were rejected. So "above the estimate" always uses `last_price`, and "cheaper than" uses `last_value`.
 - Example `tid 16951, lot 20` (test `test_tid_16951_lot_20_...`): place 1 = 150,000 + 20% VAT = 180,000 (rejected), place 2 = 170,000 (valid, no VAT), estimate 250,000.
 
-## 3. Junk bid (`junk_bid`): information, not a risk flag
-- **Formula:** a bid whose last price (incl. VAT) is at least `junk_bid.ratio` times the lot's estimated price, same currency. Default 10x.
+## 3. Implausible bid (`implausible_bid`): information, not a risk flag
+- **Formula:** a bid whose last price (incl. VAT) is at least `implausible_bid.ratio` times the lot's estimated price, same currency. Default 10x.
   Estimates of 0 or in another currency are not comparable: such bids stay real.
-- **Use:** junk bids are **not participants**. `n_submitted_real` excludes them, and `single_bid`, `eliminated_to_one`, `low_price_drop`,
-  `repeat_winner` and `co_bidding` are computed on the real bids. A lot whose only bids are junk has no real participant and is not in any share.
-- **Caveat:** an extra zero typed by mistake looks the same. Every junk bid on our data was rejected. The summary counts junk bids and the lots that have them,
+- **Use:** implausible bids are **not participants**. `n_submitted_real` excludes them, and `single_bid`, `eliminated_to_one`, `low_price_drop`,
+  `repeat_winner` and `co_bidding` are computed on the real bids. A lot whose only bids are implausible has no real participant and is not in any share.
+- **Caveat:** an extra zero typed by mistake looks the same. Every implausible bid on our data was rejected. The summary counts implausible bids and the lots that have them,
   split by the number of real valid bids left. It does not call them a risk.
 
-Who places junk bids: `python -m apw.junk_profile` writes a local, git-ignored profile (firms, tenders, buyers, and the winners they most often meet in a tender, with lift).
-Junk bids are common (about a third of awarded tenders have one), so a single junk bid says nothing about a firm; the pattern across many buyers is what to look at.
+Who places implausible bids: `python -m apw.implausible_profile` writes a local, git-ignored profile (firms, tenders, buyers, and the winners they most often meet in a tender, with lift).
+Implausible bids are common (about a third of awarded tenders have one), so a single implausible bid says nothing about a firm; the pattern across many buyers is what to look at.
 
 ## 3a. Cheaper bid rejected (`cheaper_rejected`)
 - **Formula:** a real bid was rejected, its value without VAT is below that of the best valid bid (the winner, or the lowest-place valid bid

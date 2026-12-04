@@ -21,8 +21,14 @@ python -m apw.flags data/raw reports/flags                 # red flags: public *
 python -m apw.build data/raw data/processed                # raw pages -> Parquet tables (incremental; git-ignored)
 python -m apw.flags_sql data/processed reports/flags       # the same flags in SQL (DuckDB), identical output
 python -m apw.site_data data/processed site/data           # JSON for the web page in site/ (aggregates only, no names)
-python -m apw.junk_profile data/processed reports/junk_profile   # LOCAL ONLY: firms with junk bids (has names, git-ignored)
+python -m apw.implausible_profile data/processed reports/implausible_profile   # LOCAL ONLY: firms with implausible bids (has names, git-ignored)
+python -m apw.release data/processed release/data-v1 data-v1   # CSV.gz + Parquet + README + SHA256SUMS; prints the `gh release create` command
+python -m http.server -d site 8000                         # preview the page (languages: ?lang=en|hy|ru)
 ```
+
+Web page (`site/`, no build): texts are in `site/i18n/{en,hy,ru}.json` (a test keeps the key sets identical), the switcher remembers the choice in `?lang=` and localStorage.
+The Armenian text is a machine translation: the page shows a "under review" note until `hy_machine_translation_note` is set to `false` in `site/config.json`.
+Terms: "risk indicator" = ռիսկի ցուցիչ / индикатор риска. The data release (`data-v1`) holds tenders, lots and bids only, with individual entrepreneurs masked and no flag columns; licence CC BY 4.0.
 
 Crawling, storage and automation (Mac agents, GitHub Actions, store merge): `docs/operations.md`.
 
@@ -36,14 +42,14 @@ Data model: `docs/data-model.md`. Status grouping (a hypothesis to review): `doc
 ## Что это (по-русски)
 
 Открытый набор данных по государственным электронным аукционам Армении (eauction.armeps.am) и индикаторы рисков:
-один участник, «мусорные» ставки (≥10× сметы, не считаются участниками), отклонённая более дешёвая ставка, малое снижение цены,
+один участник, неправдоподобные ставки (≥10× сметы, не считаются участниками), отклонённая более дешёвая ставка, малое снижение цены,
 повторный победитель у заказчика, пары, которые часто участвуют вместе. Индикатор риска не доказывает нарушение.
 Текущие цифры: `reports/flags_summary.md`; методика и пороги: `docs/flags.md`, `config/flags.json`; запуск обходов: `docs/operations.md`.
 
 ## Red flags
 
 `python -m apw.flags data/raw reports/flags` writes `reports/flags_summary.md` (aggregates only: share of lots with a single bid / with all but one bid rejected, by tender group and status, and counts of affected buyers).
-Flags: single bid, all but one eliminated (both on real bids: bids >= 10x the estimate are "junk" and not counted as participants), cheaper bid rejected,
+Flags: single bid, all but one eliminated (both on real bids: bids >= 10x the estimate are "implausible" and not counted as participants), cheaper bid rejected,
 one real bidder with no price drop, small price drop (winner < 1% below the estimate with >= 3 valid bids), repeat winner per buyer and co-bidding pairs. Thresholds are in `config/flags.json`. Files with buyer or supplier names stay local (git-ignored).
 Definitions, thresholds and caveats: `docs/flags.md`. A flag is a risk indicator, not proof. Current numbers: `reports/flags_summary.md` (generated; second-batch section at the end).
 
@@ -52,5 +58,5 @@ Definitions, thresholds and caveats: `docs/flags.md`. A flag is a risk indicator
 <!-- pilot-findings:start -->
 1. **Coverage.** Crawl of 49700 consecutive tids: 36563 had a tender page, 13137 returned 404 (the tid sequence has gaps). 100.0% of pages parsed with no warnings; 36563 tenders, 304324 lots, 864340 bids.
 2. **Competition.** In tenders with status group awarded (hypothesis, `docs/statuses.md`), 44.82% of the 251576 lots that have at least one valid (not rejected) bid have exactly one valid bid; 39452 more lots had no valid bid at all. Tenders still in evaluation are reported separately. This is a risk indicator, not proof: a lot can be single-bid for ordinary reasons.
-3. **Very high first bids are common.** 166417 of 864340 bids (19.25%) have a first bid at least 10.0x the estimate; 136496 of those were rejected. The first bid is placed before the live auction, so the `junk_bid` rule (`docs/flags.md`) looks at the last price instead; junk bids are not counted as participants.
+3. **Very high first bids are common.** 166417 of 864340 bids (19.25%) have a first bid at least 10.0x the estimate; 136496 of those were rejected. The first bid is placed before the live auction, so the `implausible_bid` rule (`docs/flags.md`) looks at the last price instead; implausible bids are not counted as participants.
 <!-- pilot-findings:end -->

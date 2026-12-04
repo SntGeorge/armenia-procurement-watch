@@ -12,11 +12,11 @@
       "threshold": "n_submitted >= 2 and n_valid == 1",
       "caveat": "Rejection is normal when bidders miss documents or bid above the estimate. The site does not show the reason (it is in the protocol PDF, out of scope for now). Look at WHICH bids were rejected before reading anything into it. Most rejected bids are above the estimate, so this flag largely reflects an automatic price check."
     },
-    "junk_bid": {
-      "title": "Junk bid (information, not a risk flag)",
+    "implausible_bid": {
+      "title": "Implausible bid (information, not a risk flag)",
       "formula": "a bid whose last price (incl. VAT) is at least `ratio` times the lot's estimated price (same currency)",
-      "threshold": "last_price >= junk_bid.ratio * estimated_price (default 10)",
-      "caveat": "Junk bids are not counted as participants: `n_submitted_real` excludes them and single_bid / eliminated_to_one use the real bids. A bid with an extra zero typed by mistake looks the same. Estimates of 0 or in another currency are not comparable, so such bids stay real."
+      "threshold": "last_price >= implausible_bid.ratio * estimated_price (default 10)",
+      "caveat": "Implausible bids are not counted as participants: `n_submitted_real` excludes them and single_bid / eliminated_to_one use the real bids. A bid with an extra zero typed by mistake looks the same. Estimates of 0 or in another currency are not comparable, so such bids stay real."
     },
     "low_price_drop": {
       "title": "Small price drop with several bidders",
@@ -57,7 +57,7 @@
   },
   "thresholds": {
     "min_lots_for_buyer_ranking": 20,
-    "junk_bid": {
+    "implausible_bid": {
       "ratio": 10.0
     },
     "repeat_winner": {
@@ -84,7 +84,7 @@
       "buyer_min_tenders": 10,
       "buyer_min_share": 0.5
     },
-    "junk_profile": {
+    "implausible_profile": {
       "min_firm_tenders": 5,
       "serial_min_tenders": 10,
       "min_joint_tenders": 10,
@@ -101,7 +101,7 @@
       "lots_with_bids": 291028,
       "lots_with_valid_bid": 251576,
       "lots_no_valid_bid": 39452,
-      "lots_only_junk_bids": 8278,
+      "lots_only_implausible_bids": 8278,
       "single_bid": 85292,
       "single_bid_pct": 33.9,
       "eliminated_to_one": 27452,
@@ -117,7 +117,7 @@
       "lots_with_bids": 4157,
       "lots_with_valid_bid": 3631,
       "lots_no_valid_bid": 526,
-      "lots_only_junk_bids": 82,
+      "lots_only_implausible_bids": 82,
       "single_bid": 1441,
       "single_bid_pct": 39.69,
       "eliminated_to_one": 425,
@@ -211,13 +211,13 @@
   },
   "extra_flags": {
     "population": "awarded tenders",
-    "junk_bid": {
+    "implausible_bid": {
       "lots_with_bids": 291028,
-      "lots_with_junk_bids": 83363,
-      "lots_with_junk_bids_pct": 28.64,
-      "junk_bids": 127573,
-      "junk_bids_not_rejected": 259,
-      "junk_lots_by_real_valid_bids": {
+      "lots_with_implausible_bids": 83363,
+      "lots_with_implausible_bids_pct": 28.64,
+      "implausible_bids": 127573,
+      "implausible_bids_not_rejected": 259,
+      "implausible_lots_by_real_valid_bids": {
         "0": 14714,
         "1": 21626,
         "2 or more": 47023
