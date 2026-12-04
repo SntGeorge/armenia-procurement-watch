@@ -5,7 +5,9 @@
 
 Files (JSON, UTF-8, compact; GitHub Pages serves them gzip-compressed):
   tenders.json              one entry per tender, column-wise (``data[column][i]``), text values dictionary-encoded
-  lots_bids_<year>.json     lots and the bids of the tenders published in that year (``unknown`` = no publish time), loaded on demand
+  shards.json               list of the shard files: [[first tid, last tid, file], ...] (tender ids ascending, no overlap)
+  lots_bids_<first tid>.json  lots and bids of a run of tenders, packed by tender id to about SHARD_TARGET_BYTES (roughly 0.2 MB gzipped),
+                            fetched when a tender is opened; a tender with no lots is simply absent from its shard
 
 These files carry buyer and supplier names, so they are NOT committed: the ``pages`` workflow builds them and publishes them with the page
 (``site/data/explore/`` is git-ignored). Individual entrepreneurs are already masked in the Parquet tables (name replaced, no supplier id);
@@ -29,6 +31,10 @@ ENCODED = {"buyer": "buyers", "title": "titles", "type": "types", "status": "sta
 BID_FIELDS = ("name", "place", "value", "vat_pct", "price", "rejected")      # name = index into the shard's "names"
 LOT_FIELDS = ("lot_no", "title", "cpv", "estimate", "currency", "bids")      # currency = index into the shard's "currencies"
 MAX_TENDERS_BYTES = 6 * 1024 * 1024
+SHARD_TARGET_BYTES = 1_300_000     # per shard file before gzip (gzip makes it about 6x smaller: ~0.2 MB, 1-2 s on a slow 4G connection)
+MAX_SHARD_BYTES = 3 * 1024 * 1024  # a shard above this is only allowed when it holds a single (huge) tender
+WINDOW = 2000                      # tender ids read from DuckDB at a time (memory)
+INDEX = "shards.json"
 # words that would mean a judgement; none of them may appear in any column or field name of the explorer files
 JUDGEMENT_WORDS = ("flag", "risk", "implausible", "single", "decoy", "junk", "suspicious", "eliminated", "cheaper", "anomal", "red_")
 
@@ -81,34 +87,57 @@ def _tenders(con, src: Path, out: Path) -> dict:
     return {"tenders": len(rows), "bytes": size}
 
 
+def _window_entries(con, src: Path, lo: int, hi: int) -> dict[int, list]:
+    """Lots of the tenders with lo <= tid < hi as {tid: [[lot_no, title, cpv, estimate, currency, [bid, ...]], ...]}; names and currencies still as text."""
+    lots = con.execute(f"""SELECT tid, lot_no, title, cpv, initial_price, initial_currency FROM read_parquet('{src / 'lots.parquet'}')
+                           WHERE tid >= {lo} AND tid < {hi} ORDER BY tid, lot_no""").fetchall()
+    bids = con.execute(f"""SELECT tid, lot_no, supplier_name, place, last_value, last_vat_pct, last_price, rejected, estimated_price, estimated_currency
+                           FROM read_parquet('{src / 'bids.parquet'}') WHERE tid >= {lo} AND tid < {hi} ORDER BY tid, lot_no, place NULLS LAST, row_no""").fetchall()
+    by_lot: dict[tuple, list] = {}
+    est: dict[tuple, tuple] = {}
+    for tid, lot_no, name, place, value, vat, price, rejected, e, ecur in bids:
+        by_lot.setdefault((tid, lot_no), []).append([name, place, _num(value), _num(vat, 4), _num(price), int(bool(rejected))])
+        if e is not None and (tid, lot_no) not in est:
+            est[(tid, lot_no)] = (_num(e), ecur)
+    out: dict[int, list] = {}
+    for tid, lot_no, title, cpv, ip, icur in lots:
+        e, cur = est.get((tid, lot_no), (_num(ip), icur))
+        out.setdefault(tid, []).append([lot_no, title, cpv, e, cur, by_lot.get((tid, lot_no), [])])
+    return out
+
+
+def _write_shard(out: Path, run: list) -> tuple[int, int, str, int]:
+    """run = [(tid, lots), ...] -> lots_bids_<first tid>.json with the participant names and currencies dictionary-encoded."""
+    names, npos = _index([b[0] for _, lots in run for lot in lots for b in lot[5]])
+    currencies, cpos = _index([lot[4] for _, lots in run for lot in lots])
+    tenders = {}
+    for tid, lots in run:
+        tenders[str(tid)] = [[lot[0], lot[1], lot[2], lot[3], cpos.get(lot[4]), [[npos.get(b[0]), *b[1:]] for b in lot[5]]] for lot in lots]
+    name = f"lots_bids_{run[0][0]:06d}.json"
+    size = _dump(out / name, {"first": run[0][0], "last": run[-1][0], "lot_fields": list(LOT_FIELDS), "bid_fields": list(BID_FIELDS),
+                              "names": names, "currencies": currencies, "tenders": tenders})
+    return run[0][0], run[-1][0], name, size
+
+
 def _shards(con, src: Path, out: Path) -> dict:
-    years = [r[0] for r in con.execute(f"SELECT DISTINCT year(publish_time) FROM read_parquet('{src / 'tenders.parquet'}') ORDER BY 1 NULLS LAST").fetchall()]
-    sizes = {}
-    for y in years:
-        cond = "t.publish_time IS NULL" if y is None else f"year(t.publish_time) = {int(y)}"
-        lots = con.execute(f"""SELECT l.tid, l.lot_no, l.title, l.cpv, l.initial_price, l.initial_currency
-                               FROM read_parquet('{src / 'lots.parquet'}') l JOIN read_parquet('{src / 'tenders.parquet'}') t USING (tid)
-                               WHERE {cond} ORDER BY l.tid, l.lot_no""").fetchall()
-        bids = con.execute(f"""SELECT b.tid, b.lot_no, b.supplier_name, b.place, b.last_value, b.last_vat_pct, b.last_price, b.rejected,
-                                      b.estimated_price, b.estimated_currency
-                               FROM read_parquet('{src / 'bids.parquet'}') b JOIN read_parquet('{src / 'tenders.parquet'}') t USING (tid)
-                               WHERE {cond} ORDER BY b.tid, b.lot_no, b.place NULLS LAST, b.row_no""").fetchall()
-        names, npos = _index([b[2] for b in bids])
-        cur_values = {b[9] for b in bids if b[9]} | {l[5] for l in lots if l[5]}
-        currencies, cpos = _index(list(cur_values))
-        by_lot: dict[tuple, list] = {}
-        est: dict[tuple, tuple] = {}
-        for tid, lot_no, name, place, value, vat, price, rejected, e, ecur in bids:
-            by_lot.setdefault((tid, lot_no), []).append([npos[name] if name is not None else None, place, _num(value), _num(vat, 4), _num(price), int(bool(rejected))])
-            if e is not None and (tid, lot_no) not in est:
-                est[(tid, lot_no)] = (_num(e), cpos.get(ecur))
-        tenders: dict[str, list] = {}
-        for tid, lot_no, title, cpv, ip, icur in lots:
-            e, c = est.get((tid, lot_no), (_num(ip), cpos.get(icur)))
-            tenders.setdefault(str(tid), []).append([lot_no, title, cpv, e, c, by_lot.get((tid, lot_no), [])])
-        key = "unknown" if y is None else str(int(y))
-        sizes[key] = _dump(out / f"lots_bids_{key}.json", {"year": key, "lot_fields": list(LOT_FIELDS), "bid_fields": list(BID_FIELDS),
-                                                            "names": names, "currencies": currencies, "tenders": tenders})
+    top = con.execute(f"SELECT coalesce(max(tid), 0) FROM read_parquet('{src / 'tenders.parquet'}')").fetchone()[0]
+    index, sizes, run, run_bytes = [], {}, [], 0
+
+    def flush():
+        nonlocal run, run_bytes
+        if run:
+            first, last, name, size = _write_shard(out, run)
+            index.append([first, last, name]); sizes[name] = size
+        run, run_bytes = [], 0
+
+    for lo in range(0, int(top) + 1, WINDOW):
+        for tid, lots in sorted(_window_entries(con, src, lo, lo + WINDOW).items()):
+            size = len(json.dumps(lots, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+            if run and run_bytes + size > SHARD_TARGET_BYTES:
+                flush()
+            run.append((tid, lots)); run_bytes += size
+    flush()
+    _dump(out / INDEX, {"target_bytes": SHARD_TARGET_BYTES, "shards": index})
     return sizes
 
 
@@ -121,7 +150,7 @@ def build(processed_dir: str | Path, out_dir: str | Path = "site/data/explore") 
         if leak:
             raise ValueError(f"{leak} individual-entrepreneur bids are not masked")
         out.mkdir(parents=True, exist_ok=True)
-        for old in list(out.glob("lots_bids_*.json")):   # a year that disappeared must not stay published
+        for old in list(out.glob("lots_bids_*.json")):   # shards of an earlier build must not stay published
             old.unlink()
         t = _tenders(con, src, out)
         shards = _shards(con, src, out)
@@ -144,20 +173,35 @@ def check(explore_dir: str | Path) -> list[str]:
     except (OSError, ValueError, KeyError, TypeError) as e:
         problems.append(f"tenders.json: {e}")
         tenders = None
-    shards = sorted(d.glob("lots_bids_*.json"))
-    if not shards:
-        problems.append("no lots_bids_<year>.json shard")
-    for p in shards:
+    try:
+        listed = json.loads((d / INDEX).read_text(encoding="utf-8"))["shards"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        problems.append(f"{INDEX}: {e}")
+        listed = []
+    if not listed:
+        problems.append("no shard listed in shards.json")
+    on_disk = {p.name for p in d.glob("lots_bids_*.json")}
+    if on_disk != {f for _, _, f in listed}:
+        problems.append(f"shard files and {INDEX} differ: {sorted(on_disk ^ {f for _, _, f in listed})}")
+    if any(a[0] > a[1] or (i and listed[i - 1][1] >= a[0]) for i, a in enumerate(listed)):
+        problems.append(f"{INDEX}: tender id ranges are not ascending and disjoint")
+    for first, last, name in listed:
+        p = d / name
         try:
             doc = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
-            problems.append(f"{p.name}: {e}")
+            problems.append(f"{name}: {e}")
             continue
         if tuple(doc.get("lot_fields", ())) != LOT_FIELDS or tuple(doc.get("bid_fields", ())) != BID_FIELDS:
-            problems.append(f"{p.name}: fields differ from the documented lot/bid fields")
+            problems.append(f"{name}: fields differ from the documented lot/bid fields")
+        if p.stat().st_size > MAX_SHARD_BYTES and len(doc.get("tenders", {})) > 1:
+            problems.append(f"{name}: {p.stat().st_size} bytes, above {MAX_SHARD_BYTES} with more than one tender")
+        ids = [int(k) for k in doc.get("tenders", {})]
+        if ids and (min(ids) < first or max(ids) > last):
+            problems.append(f"{name}: tender ids outside its range in {INDEX}")
         bad = [n for n in doc.get("names", []) if _INDIVIDUAL.search(n) and n != MASKED_NAME]
         if bad:
-            problems.append(f"{p.name}: {len(bad)} participant names look like individual entrepreneurs and are not masked")
+            problems.append(f"{name}: {len(bad)} participant names look like individual entrepreneurs and are not masked")
     all_names = list(TENDER_COLUMNS) + list(BID_FIELDS) + list(LOT_FIELDS)
     for w in JUDGEMENT_WORDS:
         hit = [n for n in all_names if w in n]
@@ -176,8 +220,9 @@ def main(argv: list[str] | None = None) -> int:
         print(__doc__)
         return 2
     res = build(a[0], a[1] if len(a) > 1 else "site/data/explore")
-    print(f"tenders.json: {res['tenders']['tenders']} tenders, {res['tenders']['bytes'] / 1e6:.2f} MB; shards: "
-          + ", ".join(f"{k} {v / 1e6:.1f} MB" for k, v in res["shards"].items()))
+    sizes = list(res["shards"].values())
+    print(f"tenders.json: {res['tenders']['tenders']} tenders, {res['tenders']['bytes'] / 1e6:.2f} MB; {len(sizes)} shards, "
+          f"{min(sizes) / 1e6:.2f}-{max(sizes) / 1e6:.2f} MB each (median {sorted(sizes)[len(sizes) // 2] / 1e6:.2f} MB), {sum(sizes) / 1e6:.1f} MB in all")
     return 0
 
 

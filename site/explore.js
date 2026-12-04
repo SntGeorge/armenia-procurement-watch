@@ -6,7 +6,7 @@
   var PAGE = 50, MASKED = "[individual entrepreneur]";
   var COLS = ["code", "title", "buyer", "type", "status", "published", "n_lots", "sum_estimate", "n_lots_one_valid_bid"];
   var TEXT = { code: true, title: true, buyer: true, type: true, status: true };
-  var C = null, N = 0, hay = [], years = [], loading = false, loadedAt = 0, shards = {};
+  var C = null, N = 0, hay = [], years = [], loading = false, index = null, shards = {};
   var view = { q: "", year: "", type: "", status: "", sort: "published", dir: -1, page: 0, idx: [] };
   var collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   var $ = function (id) { return document.getElementById(id); };
@@ -109,12 +109,23 @@
   function refresh(resetPage) { if (resetPage) { view.page = 0; } compute(); controls(); draw(); }
 
   // ---------- details: lots and bids of one tender, from the year shard
-  function shardKey(i) { return C.published[i] ? C.published[i].slice(0, 4) : "unknown"; }
-  function loadShard(key) {
-    if (!shards[key]) {
-      shards[key] = A.loadJSON("data/explore/lots_bids_" + key + ".json").catch(function (e) { delete shards[key]; throw e; });
+  // shards.json lists [first tid, last tid, file] ascending; a tender is in the file whose range holds its tid (none: it has no lots)
+  function shardFile(tid) {
+    var lo = 0, hi = index.length - 1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1, r = index[mid];
+      if (tid < r[0]) { hi = mid - 1; } else if (tid > r[1]) { lo = mid + 1; } else { return r[2]; }
     }
-    return shards[key];
+    return null;
+  }
+  function loadShard(tid) {
+    if (!index) { return Promise.reject(new Error("shards.json")); }
+    var file = shardFile(tid);
+    if (!file) { return Promise.resolve({ tenders: {}, names: [], currencies: [] }); }
+    if (!shards[file]) {
+      shards[file] = A.loadJSON("data/explore/" + file).catch(function (e) { delete shards[file]; throw e; });
+    }
+    return shards[file];
   }
   function bidsTable(lot, shard) {
     var wrap = h("div", "tablewrap-in"), tb = h("table", "bids"), head = h("tr");
@@ -157,7 +168,7 @@
     }
     var d = h("tr", "detail"), td = h("td", "", t("x.loading")); td.colSpan = 9; d.appendChild(td);
     tr.parentNode.insertBefore(d, tr.nextSibling); tr.classList.add("open"); btn.setAttribute("aria-expanded", "true"); btn.setAttribute("title", t("x.close"));
-    loadShard(shardKey(i)).then(function (shard) { detail(td, i, shard); })
+    loadShard(C.tid[i]).then(function (shard) { detail(td, i, shard); })
       .catch(function (e) { td.textContent = t("x.shard_error", { error: e.message }); });
   }
 
@@ -195,6 +206,7 @@
     loading = true;
     $("count").textContent = t("x.loading");
     var t0 = performance.now();
+    A.loadJSON("data/explore/shards.json").then(function (doc) { index = doc.shards; }, function () { index = null; });
     A.loadJSON("data/explore/tenders.json").then(function (doc) {
       window.__explore.fetchMs = Math.round(performance.now() - t0);
       decode(doc); if (!wired) { wire(); wired = true; }

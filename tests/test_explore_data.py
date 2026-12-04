@@ -18,13 +18,18 @@ def built(fixture_processed, tmp_path_factory):
     return out, res
 
 
+def shard_docs(out):
+    listed = json.loads((out / "shards.json").read_text(encoding="utf-8"))["shards"]
+    return [json.loads((out / f).read_text(encoding="utf-8")) for _, _, f in listed]
+
+
 def q(processed, sql):
     return duckdb.sql(sql.replace("{p}", str(processed))).fetchall()
 
 
 def test_files_and_check(built):
     out, res = built
-    assert (out / "tenders.json").exists() and list(out.glob("lots_bids_*.json"))
+    assert (out / "tenders.json").exists() and (out / "shards.json").exists() and list(out.glob("lots_bids_*.json"))
     assert E.check(out) == []
     assert (out / "tenders.json").stat().st_size <= E.MAX_TENDERS_BYTES
 
@@ -54,8 +59,7 @@ def test_counts_equal_the_parquet_tables(built, fixture_processed):
     assert doc["n"] == q(processed, "select count(*) from read_parquet('{p}/tenders.parquet')")[0][0]
     assert sum(doc["data"]["n_lots"]) == q(processed, "select count(*) from read_parquet('{p}/lots.parquet')")[0][0]
     lots = bids = 0
-    for p in out.glob("lots_bids_*.json"):
-        shard = json.loads(p.read_text(encoding="utf-8"))
+    for shard in shard_docs(out):
         for tender in shard["tenders"].values():
             lots += len(tender)
             bids += sum(len(lot[5]) for lot in tender)
@@ -74,8 +78,8 @@ def test_lots_with_one_valid_bid_counts_not_rejected_bids(built, fixture_process
 
 def test_individual_entrepreneurs_are_masked_in_every_shard(built):
     out, _ = built
-    for p in out.glob("lots_bids_*.json"):
-        for name in json.loads(p.read_text(encoding="utf-8"))["names"]:
+    for shard in shard_docs(out):
+        for name in shard["names"]:
             assert not (E._INDIVIDUAL.search(name) and name != MASKED_NAME), name
 
 
@@ -117,3 +121,37 @@ def test_site_data_main_builds_the_explorer_files(fixture_processed, tmp_path):
     out = tmp_path / "site" / "data"
     assert site_data.main([str(fixture_processed[0]), str(out)]) == 0
     assert (out / "explore" / "tenders.json").exists() and site_data.check(out) == []
+
+
+def test_shards_are_small_ranges_of_tender_ids(fixture_processed, tmp_path, monkeypatch):
+    monkeypatch.setattr(E, "SHARD_TARGET_BYTES", 3000)   # tiny target: the fixture then needs several shards
+    out = tmp_path / "o"
+    E.build(fixture_processed[0], out)
+    listed = json.loads((out / "shards.json").read_text(encoding="utf-8"))["shards"]
+    assert len(listed) > 1 and E.check(out) == []
+    seen = set()
+    for first, last, name in listed:
+        doc = json.loads((out / name).read_text(encoding="utf-8"))
+        ids = [int(k) for k in doc["tenders"]]
+        assert ids and min(ids) == first and max(ids) == last and not (set(ids) & seen), name
+        seen |= set(ids)
+        assert (out / name).stat().st_size <= 3000 * 3 or len(ids) == 1     # about the target, one big tender may exceed it
+    assert [a[1] < b[0] for a, b in zip(listed, listed[1:])] == [True] * (len(listed) - 1)
+    lot_tids = {r[0] for r in q(fixture_processed[0], "select distinct tid from read_parquet('{p}/lots.parquet')")}
+    assert seen == lot_tids        # every tender with lots is in exactly one shard
+
+
+def test_check_rejects_an_oversized_shard_and_a_stray_file(built, tmp_path, monkeypatch):
+    out, _ = built
+    copy = tmp_path / "c"
+    copy.mkdir()
+    for p in out.glob("*.json"):
+        (copy / p.name).write_text(p.read_text(encoding="utf-8"), encoding="utf-8")
+    (copy / "lots_bids_999999.json").write_text("{}", encoding="utf-8")
+    assert any("differ" in p for p in E.check(copy))
+    (copy / "lots_bids_999999.json").unlink()
+    monkeypatch.setattr(E, "MAX_SHARD_BYTES", 10)
+    first = json.loads((copy / "shards.json").read_text(encoding="utf-8"))["shards"][0][2]
+    doc = json.loads((copy / first).read_text(encoding="utf-8"))
+    if len(doc["tenders"]) > 1:
+        assert any("above" in p for p in E.check(copy))
