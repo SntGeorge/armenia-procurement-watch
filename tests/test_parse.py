@@ -258,3 +258,24 @@ def test_individual_entrepreneur_markers_in_all_spellings():
     companies = ["Unipack LLC", "ԲԻ ԹՈՒ ՋԻ ՍՊԸ", "PERTSH LLC", "«VST SKY» LLC", "Pepsi Armenia CJSC", "Ipsum Trade LLC", "Armenian State Pedagogical University", "[name removed]"]
     assert [n for n in ie if not _INDIVIDUAL.search(n)] == []
     assert [n for n in companies if _INDIVIDUAL.search(n)] == []
+
+
+def test_two_line_participant_name_is_joined_with_slash():
+    """The portal may show the Armenian and the English name on two lines (<br> in the cell): they must not be glued together."""
+    row = bid_row(name="ԷԼԻՏԲԱՍ ՍՊԸ<br>Elitebus LLC")
+    r = parse_html(page(row), tid=1)
+    assert r.warnings == [] and r.bids[0].supplier_name == "ԷԼԻՏԲԱՍ ՍՊԸ / Elitebus LLC" and r.bids[0].supplier_id == 77
+    r = parse_html(page(bid_row(name="<div>Alpha LLC</div><div>Ալֆա ՍՊԸ</div>")), tid=1)
+    assert r.bids[0].supplier_name == "Alpha LLC / Ալֆա ՍՊԸ"
+    r = parse_html(page(bid_row(name="One  line\n LLC")), tid=1)  # no break: whitespace only is normalised
+    assert r.bids[0].supplier_name == "One line LLC"
+
+
+def test_test_participants_are_recognised():
+    from apw.parse import is_test_name
+    for n in ("Տեստի ՍՊԸ", "Test LLC", "ТЕСТ", "Тест-фирма", "Alpha / Տեստ"):
+        assert is_test_name(n), n
+    for n in ("Testudo LLC", "Contest Ltd", "Acme LLC", None, ""):
+        assert not is_test_name(n), n
+    r = parse_html(page(bid_row(name="Test", sid=5) + bid_row(place=2, name="Real LLC", sid=6)), tid=1)
+    assert [b.is_test_participant for b in r.bids] == [True, False]

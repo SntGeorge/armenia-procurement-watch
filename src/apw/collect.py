@@ -102,10 +102,16 @@ STATUS_LOG = "_status_log.jsonl"
 
 
 def _tender_status(html: bytes | str) -> str | None:
+    return _tender_info(html)[0]
+
+
+def _tender_info(html: bytes | str):
+    """-> (status, auction_time) of a saved page."""
     from apw.parse import parse_html  # local import: plain fetching does not need selectolax
 
     text = html if isinstance(html, str) else html.decode("utf-8", errors="replace")
-    return parse_html(text).tender.status
+    t = parse_html(text).tender
+    return t.status, t.auction_time
 
 
 def _log_status_change(out: Path, tid: int, new_body: bytes, lock: threading.Lock, log: Callable[[str], None]) -> None:
@@ -117,13 +123,14 @@ def _log_status_change(out: Path, tid: int, new_body: bytes, lock: threading.Loc
     if not old_path.exists():
         return
     try:
-        old = _tender_status(gzip.decompress(old_path.read_bytes()))
+        old, old_auction = _tender_info(gzip.decompress(old_path.read_bytes()))
         new = _tender_status(new_body)
     except Exception as e:  # noqa: BLE001
         log(f"tid {tid}: status comparison skipped ({type(e).__name__}: {e})")
         return
     if old != new:
         row = {"tid": tid, "old_status": old, "new_status": new,
+               "old_auction_time": old_auction.isoformat() if old_auction else None,
                "seen_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         with lock, (out / STATUS_LOG).open("a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -503,14 +510,34 @@ NEW_TID_BATCH = 50
 NEW_TID_TAIL = 100  # stop looking for new tids after this many consecutive tids with no page
 
 
-def tids_to_recheck(out_dir: str | Path, now: datetime | None = None) -> list[int]:
-    """Saved pages whose tender can still change: non-final status, or Award shortly after the auction."""
+COLLECT_CONFIG_PATH = Path("config/collect.json")
+COLLECT_DEFAULTS = {"rotation_final_tids": 300}  # how many "final" tenders ``update`` re-checks per run, oldest fetch first
+
+
+def load_collect_config(path: str | Path = COLLECT_CONFIG_PATH) -> dict:
+    cfg = dict(COLLECT_DEFAULTS)
+    p = Path(path)
+    if p.exists():
+        for k, v in json.loads(p.read_text(encoding="utf-8")).items():
+            if k not in COLLECT_DEFAULTS:
+                raise ValueError(f"unknown collect setting {k}")
+            cfg[k] = v
+    if not isinstance(cfg["rotation_final_tids"], int) or cfg["rotation_final_tids"] < 0:
+        raise ValueError("rotation_final_tids must be an integer >= 0")
+    return cfg
+
+
+def scan_saved(out_dir: str | Path, now: datetime | None = None) -> tuple[list[int], list[tuple[str, int]]]:
+    """One pass over the saved pages -> (tids that can still change, [(fetched_at, tid)] of the final ones).
+
+    Can still change: non-final status, or Award shortly after the auction. Final: everything else
+    (Finished, Failed, Canceled, Changed, Award older than RECHECK_AWARD_DAYS)."""
     from apw.parse import parse_file  # local import: parse needs selectolax, plain fetching does not
     from apw.statuses import is_final
 
     out = Path(out_dir)
     now = now or datetime.now()
-    result = []
+    recheck, finals = [], []
     for tid, row in sorted(load_index(out).items()):
         if row["status"] != 200 or not (out / f"{tid}.html.gz").exists():
             continue
@@ -518,39 +545,58 @@ def tids_to_recheck(out_dir: str | Path, now: datetime | None = None) -> list[in
         recent_award = (t.status == "Award" and t.auction_time is not None
                         and (now - t.auction_time).days <= RECHECK_AWARD_DAYS)
         if not is_final(t.status) or recent_award:
-            result.append(tid)
-    return result
+            recheck.append(tid)
+        else:
+            finals.append((str(row.get("fetched_at") or ""), tid))
+    return recheck, finals
 
 
-def update(out_dir: str | Path, *, now: datetime | None = None, **kw) -> dict[str, int]:
-    """Daily mode: (1) look for new tids after the highest one seen, (2) re-fetch tenders that can still change."""
+def tids_to_recheck(out_dir: str | Path, now: datetime | None = None) -> list[int]:
+    """Saved pages whose tender can still change: non-final status, or Award shortly after the auction."""
+    return scan_saved(out_dir, now)[0]
+
+
+def update(out_dir: str | Path, *, now: datetime | None = None, rotation: int | None = None, **kw) -> dict[str, int]:
+    """Daily mode: (1) look for new tids after the highest one that has a PAGE (tids answered 404 in that tail are asked again:
+    new tenders appear there), (2) re-fetch tenders that can still change, (3) rotation: re-fetch ``rotation`` "final" tenders,
+    the longest-unchecked first (by ``fetched_at``), so every tender is looked at again from time to time. One time budget for all."""
     out = Path(out_dir)
     log = kw.get("log", print)
+    rotation = load_collect_config()["rotation_final_tids"] if rotation is None else rotation
     known = load_index(out)
-    if not known:
+    pages = [t for t, r in known.items() if r["status"] == 200]
+    if not pages:
         raise StopCollecting("empty index: run a full collect first (--start/--end)")
-    total = {"fetched": 0, "ok": 0, "not_found": 0, "other": 0, "skipped": 0, "failed": 0, "budget_reached": 0, "rechecked": 0, "new_pages": 0}
+    total = {"fetched": 0, "ok": 0, "not_found": 0, "other": 0, "skipped": 0, "failed": 0, "budget_reached": 0,
+             "rechecked": 0, "new_pages": 0, "rotated": 0}
 
     def add(c):
         for k, v in c.items():
             total[k] += v
 
-    next_tid = max(known) + 1
+    next_tid = max(pages) + 1
     empty_run = 0
     while empty_run < NEW_TID_TAIL:
         batch = list(range(next_tid, next_tid + NEW_TID_BATCH))
-        c = collect_tids(batch, out, **kw)
+        c = collect_tids(batch, out, force=True, **kw)  # force: a tid in the tail that was 404 yesterday may have a page today
         add(c)
         total["new_pages"] += c["ok"]
         empty_run = 0 if c["ok"] else empty_run + NEW_TID_BATCH
         next_tid += NEW_TID_BATCH
         if c["budget_reached"]:
             return total
-    again = tids_to_recheck(out, now)
+    again, finals = scan_saved(out, now)
     log(f"update: {total['new_pages']} new pages; re-checking {len(again)} tenders that can still change")
     c = collect_tids(again, out, force=True, **kw)
     add(c)
     total["rechecked"] = len(again)
+    if c["budget_reached"] or rotation <= 0:
+        return total
+    chosen = [tid for _, tid in sorted(finals)[:rotation]]  # oldest fetched_at first: a circle through all final tenders
+    log(f"update: rotation, re-checking {len(chosen)} of {len(finals)} final tenders (oldest fetch first)")
+    c = collect_tids(chosen, out, force=True, **kw)
+    add(c)
+    total["rotated"] = len(chosen)
     return total
 
 
@@ -627,6 +673,7 @@ def main(argv: list[str] | None = None) -> int:
                    help=f"global seconds between request STARTS, all workers together (min {MIN_DELAY})")
     p.add_argument("--probe", type=int, nargs="+", metavar="TID", help="only request these tids, save nothing; exit 4 if none is HTTP 200")
     p.add_argument("--url-template", default=URL_TEMPLATE, help="advanced: a mirror or a test server")
+    p.add_argument("--rotation", type=int, help="with --update: how many final tenders to re-check per run (default: config/collect.json, 300)")
     p.add_argument("--workers", type=int, default=2, help="parallel connections sharing the one rate limit (1-4)")
     args = p.parse_args(argv)
     if args.delay < MIN_DELAY:
@@ -669,7 +716,7 @@ def main(argv: list[str] | None = None) -> int:
             counters = result
             summary = {"mode": "full", **result}
         elif args.update:
-            counters = update(args.out, **common)
+            counters = update(args.out, rotation=args.rotation, **common)
             summary = {"mode": "update", "finished": not counters["budget_reached"], "budget_reached": bool(counters["budget_reached"]), "counters": counters}
         else:
             counters = collect(args.start, args.end, args.out, **common)

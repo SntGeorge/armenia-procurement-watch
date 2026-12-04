@@ -203,13 +203,56 @@ def test_update_finds_new_tids_and_rechecks_only_tenders_that_can_change(server,
     Handler.pages = {1: b"<html>tid 1 changed</html>", 4: final_page, 5: final_page}
 
     now = datetime(2027, 6, 1)  # long after every auction date in the fixtures
-    res = C.update(raw, now=now, **kw(server, workers=2))
+    res = C.update(raw, now=now, rotation=0, **kw(server, workers=2))
     assert res["new_pages"] == 2 and res["rechecked"] == 1
     assert gzip.decompress((raw / "1.html.gz").read_bytes()) == b"<html>tid 1 changed</html>"
     assert (raw / "4.html.gz").exists() and (raw / "5.html.gz").exists()
     assert Handler.hits.get(2, 0) == 0 and Handler.hits.get(3, 0) == 0  # final / settled tenders were not fetched again
     idx = C.load_index(raw)
     assert idx[4]["status"] == 200 and 6 in idx  # the search for new tids ended on 404s
+
+
+def _index(raw, rows):
+    (raw / "_index.jsonl").write_text("\n".join(json.dumps({"url": "u", "bytes": 1, **r}) for r in rows) + "\n", encoding="utf-8")
+
+
+def test_update_rechecks_404_tail_after_last_page(server, tmp_path):
+    raw = tmp_path
+    final_page = gzip.decompress((PILOT / "48484.html.gz").read_bytes())
+    rows = [{"tid": t, "status": 200, "fetched_at": "t"} for t in range(1, 101)] + \
+           [{"tid": t, "status": 404, "fetched_at": "t"} for t in range(101, 151)]
+    _index(raw, rows)
+    for t in range(1, 101):
+        shutil.copy(PILOT / "48484.html.gz", raw / f"{t}.html.gz")
+    Handler.pages = {120: final_page}  # the site now serves a tender inside the old 404 tail
+    res = C.update(raw, now=datetime(2027, 6, 1), rotation=0, **kw(server, workers=2))
+    assert res["new_pages"] == 1 and (raw / "120.html.gz").exists()
+    assert C.load_index(raw)[120]["status"] == 200
+
+
+def test_rotation_rechecks_oldest_final_tenders_first(server, tmp_path):
+    raw = tmp_path
+    final_page = gzip.decompress((PILOT / "48484.html.gz").read_bytes())
+    _index(raw, [{"tid": t, "status": 200, "fetched_at": f"2026-12-0{t}"} for t in (1, 2, 3, 4)])
+    for t in (1, 2, 3, 4):
+        shutil.copy(PILOT / "48484.html.gz", raw / f"{t}.html.gz")
+    Handler.pages = {t: final_page for t in range(1, 10)}
+    res = C.update(raw, now=datetime(2027, 6, 1), rotation=2, **kw(server, workers=1))
+    assert res["rotated"] == 2 and res["rechecked"] == 0
+    assert Handler.hits.get(1) and Handler.hits.get(2) and not Handler.hits.get(3) and not Handler.hits.get(4)
+    # next run continues the circle: 1 and 2 are fresh now, so 3 and 4 are the oldest
+    Handler.hits.clear()
+    C.update(raw, now=datetime(2027, 6, 1), rotation=2, **kw(server, workers=1))
+    assert Handler.hits.get(3) and Handler.hits.get(4) and not Handler.hits.get(1)
+
+
+def test_collect_config(tmp_path):
+    assert C.load_collect_config(tmp_path / "none.json")["rotation_final_tids"] == 300
+    (tmp_path / "c.json").write_text('{"rotation_final_tids": 50}')
+    assert C.load_collect_config(tmp_path / "c.json")["rotation_final_tids"] == 50
+    (tmp_path / "c.json").write_text('{"bogus": 1}')
+    with pytest.raises(ValueError):
+        C.load_collect_config(tmp_path / "c.json")
 
 
 def test_recent_award_is_rechecked_for_a_while(tmp_path):

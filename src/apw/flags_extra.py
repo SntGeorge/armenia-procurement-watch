@@ -44,8 +44,9 @@ def is_implausible(b: Bid, cfg: dict) -> bool:
 
 
 def split_implausible(bids: list[Bid], cfg: dict) -> tuple[list[Bid], list[Bid]]:
-    real = [b for b in bids if not is_implausible(b, cfg)]
-    return real, [b for b in bids if is_implausible(b, cfg)]
+    """-> (real participants, implausible bids). Test participants are in neither list: they are not participants at all."""
+    real = [b for b in bids if not b.is_test_participant and not is_implausible(b, cfg)]
+    return real, [b for b in bids if not b.is_test_participant and is_implausible(b, cfg)]
 
 
 def best_valid(bids: list[Bid]) -> Bid | None:

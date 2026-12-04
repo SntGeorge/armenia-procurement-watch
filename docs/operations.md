@@ -26,6 +26,10 @@ The site answers in 4-7 s on its own, but GitHub-hosted runners mostly get timeo
 - `site-check`: one request to the site, prints a verdict (reachable from the runner or not).
 - `crawl` (manual only): chunks of up to 330 minutes, re-dispatches itself (switch `chain`); `budget_minutes` below 60 never chains; `fresh_start` only for the very first run; aborts if the store cannot be restored.
 - `daily` (06:40 Yerevan): incremental update, requires `_full_done`, commits `reports/latest.md/json/_relaunch.csv`.
+  The update (1) looks for new tids after the last tid that has a page; tids answered 404 in that tail are asked again, because new tenders appear there;
+  (2) re-fetches tenders that can still change; (3) **rotation**: re-fetches `rotation_final_tids` (`config/collect.json`, default 300; `--rotation N` overrides) tenders with a final status,
+  the longest-unchecked first (by `fetched_at`), so over time every tender is looked at again. All three steps share one time budget; rotation is the last and is skipped when the budget is used up.
+  The quality report counts status changes OUT of final statuses (it must stay 0; if not, the assumption "final tenders do not change" is wrong).
 - All workflows set `PYTHONPATH=src` and `PYTHONUNBUFFERED=1` and share the concurrency group `raw-data-store`, so none touches the store while another runs.
 - Open decision: where `daily` should live, because the cloud runner often times out on this site (see the ROADMAP, Stage 3).
 

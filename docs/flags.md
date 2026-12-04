@@ -35,6 +35,10 @@ The summary prints the thresholds it was computed with. Changing a threshold cha
   with `value <= estimate < price` 20,712 were rejected. So "above the estimate" always uses `last_price`, and "cheaper than" uses `last_value`.
 - Example `tid 16951, lot 20` (test `test_tid_16951_lot_20_...`): place 1 = 150,000 + 20% VAT = 180,000 (rejected), place 2 = 170,000 (valid, no VAT), estimate 250,000.
 
+## Test participants
+A participant whose name contains Տեստ / Test / Тест (e.g. tid 37339) is a test entry on the live portal, not a real participant. Like implausible bids it is excluded from every count
+(`n_submitted_real`, single bid, winners, shares); the quality report counts these bids separately. Caveat: a real company with the word "Test" in its name would be excluded too (whole word, Latin/Cyrillic; Armenian as a prefix).
+
 ## 3. Implausible bid (`implausible_bid`): information, not a risk flag
 - **Formula:** a bid whose last price (incl. VAT) is at least `implausible_bid.ratio` times the lot's estimated price, same currency. Default 10x.
   Estimates of 0 or in another currency are not comparable: such bids stay real.

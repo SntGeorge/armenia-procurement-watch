@@ -89,3 +89,8 @@ data/SOURCES.md   source URLs, licence notes, collection dates
 - After each step: update README with 2–3 findings in plain language.
 - Ask before adding a new dependency or data source.
 - Replies to Yuri in Russian; code, comments, README in English (short Russian section at end of README).
+
+## Git on the mounted folder
+On this mounted folder git loses the executable bit on `scripts/*.sh` (it shows up as `mode change 100755 => 100644`).
+Before every commit run `git diff --cached --summary | grep "mode change"` and, if anything shows up, restore 755
+(`chmod 755 scripts/*.sh` and `git update-index --chmod=+x scripts/*.sh`) before committing.

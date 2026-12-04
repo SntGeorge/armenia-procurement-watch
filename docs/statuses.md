@@ -59,6 +59,7 @@ Chains `Changed -> new tender` are followed by code: related_tid is the next tid
 
 ## Used for
 - Incremental update re-checks tenders whose status is not final (`is_final`), unknown statuses included.
+- Final tenders are also re-checked in rotation (`config/collect.json`); `quality` reports changes out of final statuses (Award counts as final 30 days after the auction). Expected: 0.
 - Competition metrics use group `awarded` as the headline; `evaluation` is a separate row (`is_competed` keeps both groups for other uses).
 
 ## To confirm

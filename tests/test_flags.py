@@ -269,3 +269,15 @@ def test_old_config_keys_still_work(tmp_path):
     import pytest as _pt
     with _pt.raises(ValueError):
         load_config(f)
+
+
+def test_test_participant_is_not_a_participant():
+    cfg = load_config(None)
+    t = pbid(7, 2, 60000, 60000)
+    t.is_test_participant = True
+    f = lot_flags([pbid(7, 1, 60000, 60000), t])
+    assert f["n_submitted_raw"] == 2 and f["n_submitted"] == 1 and f["single_bid"]
+    assert f["n_implausible"] == 0  # a test bid is not an implausible bid either: it is counted separately
+    from apw.flags_extra import split_implausible
+    real, imp = split_implausible([pbid(7, 1, 60000, 60000), t], cfg)
+    assert len(real) == 1 and imp == []

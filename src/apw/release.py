@@ -56,6 +56,7 @@ FIELDS: dict[str, dict[str, str]] = {
         "place": "Place after the reverse auction. Ranking is by value WITHOUT VAT; rejected bids can repeat a place.",
         "supplier_id": "Portal id of the participant: use it as the supplier key. Empty for individual entrepreneurs.",
         "supplier_name": f"Participant name as published; '{MASKED_NAME}' for individual entrepreneurs.",
+        "is_test_participant": "True if the name marks a test participant (Տեստ / Test / Тест). Such bids are not counted as participants in any flag.",
         "is_individual_entrepreneur": "True if the name carries an individual-entrepreneur marker (such rows are masked). Names without any marker cannot be recognised.",
         "estimated_price": "Buyer's estimate for the lot, incl. VAT as published.",
         "first_value": "First bid, value without VAT.",

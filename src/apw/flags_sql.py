@@ -57,27 +57,29 @@ def _lot_tables(con, cfg) -> None:
     """Implausible split, lot counts, winner, best valid bid, cheaper-rejected count, price drop: the lot-level formulas."""
     ratio = _dec(cfg["implausible_bid"]["ratio"])
     con.execute(f"""CREATE TEMP TABLE bj AS
-        SELECT *, (comparable AND last_price >= {ratio} * estimated_price) AS implausible FROM (
+        SELECT *, (NOT coalesce(is_test_participant, FALSE) AND comparable AND last_price >= {ratio} * estimated_price) AS implausible,
+               coalesce(is_test_participant, FALSE) AS is_test,
+               (coalesce(is_test_participant, FALSE) OR (comparable AND last_price >= {ratio} * estimated_price)) AS excluded FROM (
             SELECT *, (estimated_price IS NOT NULL AND estimated_price > 0 AND last_price IS NOT NULL
                        AND coalesce(estimated_currency, 'AMD') = coalesce(last_currency, 'AMD')) AS comparable FROM bids)""")
     con.execute("""CREATE TEMP TABLE lot AS
         SELECT tid, lot_no, count(*) AS n_raw,
                count(*) FILTER (WHERE implausible) AS n_implausible,
                count(*) FILTER (WHERE implausible AND NOT rejected) AS n_implausible_valid,
-               count(*) FILTER (WHERE NOT implausible) AS n_sub,
-               count(*) FILTER (WHERE NOT implausible AND NOT rejected) AS n_valid,
-               count(*) FILTER (WHERE NOT implausible AND NOT rejected AND place = 1) AS n_p1
+               count(*) FILTER (WHERE NOT excluded) AS n_sub,
+               count(*) FILTER (WHERE NOT excluded AND NOT rejected) AS n_valid,
+               count(*) FILTER (WHERE NOT excluded AND NOT rejected AND place = 1) AS n_p1
         FROM bj GROUP BY tid, lot_no""")
     con.execute("""CREATE TEMP TABLE winner AS
         SELECT DISTINCT ON (tid, lot_no) tid, lot_no, estimated_price AS est, last_price AS price, comparable,
                supplier_id, supplier_name, is_individual_entrepreneur AS is_ie
-        FROM bj WHERE NOT implausible AND NOT rejected AND place = 1 ORDER BY tid, lot_no, row_no""")
+        FROM bj WHERE NOT excluded AND NOT rejected AND place = 1 ORDER BY tid, lot_no, row_no""")
     con.execute("""CREATE TEMP TABLE ref AS
         SELECT DISTINCT ON (tid, lot_no) tid, lot_no, last_value, last_currency
-        FROM bj WHERE NOT implausible AND NOT rejected ORDER BY tid, lot_no, place NULLS LAST, row_no""")
+        FROM bj WHERE NOT excluded AND NOT rejected ORDER BY tid, lot_no, place NULLS LAST, row_no""")
     con.execute("""CREATE TEMP TABLE cheap AS
         SELECT b.tid, b.lot_no, count(*) AS n FROM bj b JOIN ref r USING (tid, lot_no)
-        WHERE NOT b.implausible AND b.rejected AND b.last_value IS NOT NULL AND r.last_value IS NOT NULL AND b.last_value < r.last_value
+        WHERE NOT b.excluded AND b.rejected AND b.last_value IS NOT NULL AND r.last_value IS NOT NULL AND b.last_value < r.last_value
           AND b.comparable AND b.last_price <= b.estimated_price
           AND coalesce(b.last_currency, 'AMD') = coalesce(r.last_currency, 'AMD')
         GROUP BY b.tid, b.lot_no""")
@@ -214,9 +216,9 @@ def _co_bidding(con, cfg) -> tuple[dict, list[dict]]:
     min_joint = int(c["min_joint_tenders"])
     con.execute("""CREATE TEMP TABLE tp AS
         SELECT DISTINCT b.tid, b.supplier_id AS sid FROM bj b JOIN tinfo t USING (tid)
-        WHERE t.grp = 'awarded' AND NOT b.implausible AND b.supplier_id IS NOT NULL AND NOT b.is_individual_entrepreneur""")
+        WHERE t.grp = 'awarded' AND NOT b.excluded AND b.supplier_id IS NOT NULL AND NOT b.is_individual_entrepreneur""")
     names = dict(con.execute("""SELECT b.supplier_id, arg_min(b.supplier_name, b.tid * 100000 + b.row_no) FROM bj b JOIN tinfo t USING (tid)
-                                WHERE t.grp = 'awarded' AND NOT b.implausible AND b.supplier_id IS NOT NULL AND NOT b.is_individual_entrepreneur
+                                WHERE t.grp = 'awarded' AND NOT b.excluded AND b.supplier_id IS NOT NULL AND NOT b.is_individual_entrepreneur
                                 GROUP BY b.supplier_id""").fetchall())
     skipped = con.execute(f"SELECT count(*) FROM (SELECT tid FROM tp GROUP BY tid HAVING count(*) > {MAX_PARTICIPANTS_FOR_PAIRS})").fetchone()[0]
     con.execute(f"""CREATE TEMP TABLE tp2 AS

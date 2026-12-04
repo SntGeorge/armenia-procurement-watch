@@ -14,15 +14,33 @@ from decimal import Decimal
 from pathlib import Path
 
 from apw.buyers import group_buyers, load_synonyms
-from apw.collect import STATUS_LOG, load_index
+from datetime import datetime
+
+from apw.collect import RECHECK_AWARD_DAYS, STATUS_LOG, load_index
 from apw.flags_config import DEFAULT_PATH, load_config
 from apw.outcomes import RELAUNCH_FIELDS, competition, mixed_outcome_examples, relaunch_candidates
 from apw.parse import ParseResult, Tender, parse_file
-from apw.statuses import status_group
+from apw.statuses import is_final, status_group
 
 IMPLAUSIBLE_BID_RATIO = Decimal(str(load_config(DEFAULT_PATH)["implausible_bid"]["ratio"]))  # bid >= this x the estimate = implausible bid (config/flags.json)
 HUGE = Decimal(10) ** 12
 _OPTIONAL_TENDER_FIELDS = [f for f in Tender.model_fields if f not in {"tid", "source_url", "is_archive", "procurer_id", "has_changed_versions"}]
+
+
+def left_final(row: dict) -> bool:
+    """True if a logged status change leaves a status we treat as final (Finished/Failed/Canceled/Changed/Award older than
+    RECHECK_AWARD_DAYS at the auction time). Award shortly after the auction is not final yet, so its change is expected."""
+    old = row.get("old_status")
+    if not is_final(old):
+        return False
+    if old == "Award":
+        try:
+            auction = datetime.fromisoformat(row["old_auction_time"])
+            seen = datetime.fromisoformat(row["seen_at"])
+        except (KeyError, TypeError, ValueError):
+            return True  # cannot tell: count it, the report must not hide a broken assumption
+        return (seen.replace(tzinfo=None) - auction).days > RECHECK_AWARD_DAYS
+    return True
 
 
 def _pct(n: int, d: int) -> float:
@@ -137,17 +155,24 @@ def analyse(raw_dir: str | Path, synonyms_path: str | Path | None = None, config
     ie_bids = sum(b.is_individual_entrepreneur for b in bids)
 
     transitions: Counter = Counter()
+    final_exits: Counter = Counter()
     log_path = raw / STATUS_LOG
     if log_path.exists():
         for line in log_path.read_text(encoding="utf-8").splitlines():
             if line.strip():
                 row = json.loads(line)
                 transitions[f"{row['old_status']} -> {row['new_status']}"] += 1
+                if left_final(row):
+                    final_exits[f"{row['old_status']} -> {row['new_status']}"] += 1
     relaunch = relaunch_candidates(results)
 
     return {
         "_relaunch_rows": relaunch,
         "status_transitions_logged": dict(transitions),
+        "transitions_out_of_final_status": sum(final_exits.values()),
+        "transitions_out_of_final_status_detail": dict(final_exits),
+        "test_participant_bids": sum(b.is_test_participant for b in bids),
+        "test_participant_tenders": len({b.tid for b in bids if b.is_test_participant}),
         "relaunch_candidates": dict(Counter(r["reason"] for r in relaunch)),
         "competition_awarded": competition(results, {"awarded"}),
         "competition_evaluation": competition(results, {"evaluation"}),
@@ -248,7 +273,14 @@ def to_markdown(s: dict) -> str:
         L.append("")
     L += ["## Re-launch candidates and status transitions", "",
           f"Candidates for a future re-launch flag (details in the `_relaunch.csv` next to this report): {s['relaunch_candidates'] or 'none'}  ",
-          f"Status transitions seen when a saved page was fetched again: {s['status_transitions_logged'] or 'none yet (needs the daily re-check)'}", ""]
+          f"Status transitions seen when a saved page was fetched again: {s['status_transitions_logged'] or 'none yet (needs the daily re-check)'}  ",
+          f"Transitions OUT OF a final status (Finished/Failed/Canceled/Changed/old Award): **{s['transitions_out_of_final_status']}**"
+          + (f" {s['transitions_out_of_final_status_detail']}" if s["transitions_out_of_final_status"] else " (as assumed: final tenders do not change)"), ""]
+    if s["transitions_out_of_final_status"]:
+        L += ["> **Warning:** our assumption that final statuses never change is wrong for these tenders; the rotation re-check and `docs/statuses.md` must be revisited.", ""]
+    L += ["## Test participants", "",
+          f"Bids by test participants (name contains Տեստ / Test / Тест): {s['test_participant_bids']} in {s['test_participant_tenders']} tenders. "
+          "They are not counted as participants, like implausible bids (`docs/flags.md`).", ""]
     L += ["## Empty fields (tenders)", "", str(s["empty_tender_fields"] or "none"), ""]
     L += ["## Duplicates and odd values", "",
           f"Codes appearing in more than one tender (re-launch signal): {s['duplicate_codes']}", "",

@@ -23,7 +23,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 from selectolax.lexbor import LexborHTMLParser
 
-from apw.parse import _BID_CELLS, _ID, _INDIVIDUAL, MASKED_NAME, _direct_rows, _children, _text
+from apw.parse import _BID_CELLS, _ID, _INDIVIDUAL, MASKED_NAME, _direct_rows, _children, _name_text, _text
 
 # the portal's labels, as seen on tid 37603 in each language
 # The portal sometimes shows text that was pasted from a machine translator ("... 21 / 5 000 Результаты перевода ..."): not a name.
@@ -83,7 +83,7 @@ def _participants(tree: LexborHTMLParser, out: LangNames) -> None:
             if not first.isdigit():
                 continue
             link = cells[2].css_first("a[href*='bo_details']")
-            name = _text(link) if link is not None else _text(cells[2])
+            name = _name_text(link if link is not None else cells[2])
             if not name:
                 continue
             if _ARTEFACT.search(name):

@@ -58,6 +58,7 @@ class Bid(BaseModel):
     supplier_id: int | None = None  # id from the bo_details link (stable key)
     supplier_name: str
     is_individual_entrepreneur: bool = False
+    is_test_participant: bool = False
     estimated_price: Decimal | None = None
     first_value: Decimal | None = None
     first_vat_pct: Decimal | None = None
@@ -112,6 +113,41 @@ _TIME_KEYS = {
 
 def _text(node) -> str:
     return re.sub(r"\s+", " ", node.text(separator=" ", strip=True)).strip() if node else ""
+
+
+_BREAK_TAGS = {"br", "div", "p", "li"}
+NAME_SEPARATOR = " / "
+
+
+def _name_text(node) -> str:
+    """Participant name from a cell. The portal may show the Armenian and the English name on two lines (a ``<br>`` or block
+    elements): the lines are joined with " / " instead of being glued together ("ԷԼԻՏԲԱՍ ՍՊԸElitebus LLC")."""
+    if node is None:
+        return ""
+    lines: list[str] = [""]
+
+    def walk(n) -> None:
+        for ch in n.iter(include_text=True):
+            if ch.tag == "-text":
+                lines[-1] += ch.text(deep=False) or ""
+            elif ch.tag in _BREAK_TAGS:
+                lines.append("")
+                walk(ch)
+                lines.append("")
+            else:
+                walk(ch)
+
+    walk(node)
+    parts = [re.sub(r"\s+", " ", x).strip() for x in lines]
+    return NAME_SEPARATOR.join(x for x in parts if x)
+
+
+# Test participants (a test tender run on the live portal, e.g. tid 37339): «Տեստի»/«Տեստ…», "Test", «Тест». Not real participants.
+_TEST_NAME = re.compile(r"(?i)տեստ|(?<!\w)test(?!\w)|(?<!\w)тест")
+
+
+def is_test_name(name: str | None) -> bool:
+    return bool(name and _TEST_NAME.search(name))
 
 
 def _children(node, tags: set[str]):
@@ -274,7 +310,7 @@ def _parse_bids(tree: LexborHTMLParser, tid: int | None, warnings: list[str]) ->
         lot_no = int(texts[0])
         ctx = f"lot {lot_no} place {texts[1]}"
         link = cells[2].css_first("a[href*='bo_details']")
-        name = _text(link) if link is not None else texts[2]
+        name = _name_text(link if link is not None else cells[2])
         supplier_id = None
         if link is not None:
             m = _ID.search(link.attributes.get("href") or "")
@@ -300,6 +336,7 @@ def _parse_bids(tree: LexborHTMLParser, tid: int | None, warnings: list[str]) ->
                 supplier_id=supplier_id,
                 supplier_name=name,
                 is_individual_entrepreneur=bool(_INDIVIDUAL.search(name)),
+                is_test_participant=is_test_name(name),
                 estimated_price=est,
                 first_value=f_val,
                 first_vat_pct=f_vat,

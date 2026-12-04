@@ -83,3 +83,24 @@ def test_completeness_against_site_totals(tmp_path):
     # the real config carries the totals the site shows
     from apw.flags_config import load_config
     assert load_config(None)["site_totals"] == {"tenders": 31739, "lots": 370239}
+
+
+def test_final_status_transitions_and_test_bidders_are_counted(tmp_path):
+    make_raw(tmp_path, [40000])
+    log = [
+        {"tid": 1, "old_status": "Published", "new_status": "Finished", "seen_at": "2026-12-01T00:00:00"},  # normal
+        {"tid": 2, "old_status": "Finished", "new_status": "Changed", "seen_at": "2026-12-01T00:00:00"},  # final left: counted
+        {"tid": 3, "old_status": "Award", "new_status": "Finished", "old_auction_time": "2026-11-25T10:00:00",
+         "seen_at": "2026-12-01T00:00:00"},  # recent Award: expected
+        {"tid": 4, "old_status": "Award", "new_status": "Failed", "old_auction_time": "2026-01-25T10:00:00",
+         "seen_at": "2026-12-01T00:00:00"},  # old Award: counted
+    ]
+    (tmp_path / "_status_log.jsonl").write_text("\n".join(json.dumps(r) for r in log) + "\n", encoding="utf-8")
+    s = analyse(tmp_path)
+    assert s["transitions_out_of_final_status"] == 2
+    assert s["transitions_out_of_final_status_detail"] == {"Finished -> Changed": 1, "Award -> Failed": 1}
+    assert "Warning" in to_markdown(s) and "Test participants" in to_markdown(s)
+    assert s["test_participant_bids"] == 0
+    (tmp_path / "_status_log.jsonl").write_text(json.dumps(log[0]) + "\n", encoding="utf-8")
+    s = analyse(tmp_path)
+    assert s["transitions_out_of_final_status"] == 0 and "Warning" not in to_markdown(s)
