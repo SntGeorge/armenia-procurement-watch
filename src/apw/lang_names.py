@@ -25,6 +25,9 @@ from selectolax.lexbor import LexborHTMLParser
 from apw.parse import _BID_CELLS, _ID, _INDIVIDUAL, MASKED_NAME, _direct_rows, _children, _text
 
 # the portal's labels, as seen on tid 37603 in each language
+# The portal sometimes shows text that was pasted from a machine translator ("... 21 / 5 000 Результаты перевода ..."): not a name.
+_ARTEFACT = re.compile(r"Результаты перевода|Translation results|\b\d+\s*/\s*5\s?000\b|Translate\b")
+
 LABELS = {
     "hy": {"code": "Ծածկագիր", "title": "Վերնագիր", "buyer": "Գնորդ"},
     "ru": {"code": "Код", "title": "Название", "buyer": "Покупатель"},
@@ -62,6 +65,9 @@ def _header(tree: LexborHTMLParser, lang: str, out: LangNames) -> None:
         if value is None and len(blocks) > _POSITION[field]:
             value = blocks[_POSITION[field]][1]
             out.warnings.append(f"label {label!r} not found, {field} taken by position")
+        if value is not None and _ARTEFACT.search(value):
+            out.warnings.append(f"{field} looks like pasted machine-translation output and is ignored: {value[:60]!r}")
+            value = None
         setattr(out, field, value)
 
 
@@ -78,6 +84,9 @@ def _participants(tree: LexborHTMLParser, out: LangNames) -> None:
             link = cells[2].css_first("a[href*='bo_details']")
             name = _text(link) if link is not None else _text(cells[2])
             if not name:
+                continue
+            if _ARTEFACT.search(name):
+                out.warnings.append(f"participant name looks like pasted machine-translation output and is ignored: {name[:60]!r}")
                 continue
             m = _ID.search(link.attributes.get("href") or "") if link is not None else None
             place = _text(cells[1])
@@ -120,3 +129,12 @@ def mask_names(names: LangNames) -> LangNames:
     return names.model_copy(update={"participants": [
         p.model_copy(update={"name": MASKED_NAME, "supplier_id": None}) if p.is_individual_entrepreneur else p
         for p in names.participants]})
+
+
+def entrepreneur_supplier_ids(*names: LangNames) -> set[int]:
+    """Supplier ids that ANY language version marks as an individual entrepreneur.
+
+    The English name is often only a transliterated person's name with no marker ("[name removed]"), while the Armenian or
+    Russian page says "ԱՁ ..." or "ИП ...". The id is the same in every language, so one marked version is enough to treat
+    every bid of that supplier as an individual entrepreneur (see ``apw.parse.mask_individual_entrepreneurs(extra_ids=...)``)."""
+    return {p.supplier_id for n in names for p in n.participants if p.is_individual_entrepreneur and p.supplier_id is not None}

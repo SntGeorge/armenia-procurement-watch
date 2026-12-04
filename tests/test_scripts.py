@@ -22,6 +22,7 @@ BAD_CALLS = [(s.name, ["--bogus-argument"]) for s in SCRIPTS] + [
     ("install_launchd.sh", ["6", "40", "extra"]),
     ("fetch_samples.sh", ["12", "abc"]),
     ("merge_store.sh", ["--no-upload", "extra"]),
+    ("lang_pilot.sh", ["extra"]),
     ("run_full_crawl.sh", ["--stop", "extra"]),
     ("store.sh", ["restore", "extra"]),
 ]

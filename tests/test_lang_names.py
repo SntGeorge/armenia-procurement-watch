@@ -94,3 +94,37 @@ def test_mask_names_hides_name_and_supplier_id_of_individual_entrepreneurs_only(
     assert all(p.name != "Иванов Иван И/П" for p in masked.participants)
     others = [p for p in masked.participants if not p.is_individual_entrepreneur]
     assert all(p.supplier_id is not None for p in others)
+
+
+def test_pilot_report_on_relabelled_pages(tmp_path):
+    import gzip as gz
+    from apw.lang_pilot import report
+    en, hy, ru = tmp_path / "en", tmp_path / "hy", tmp_path / "ru"
+    for d in (en, hy, ru):
+        d.mkdir()
+    (en / "40000.html.gz").write_bytes((FIX / "tid_40000_Finished.html.gz").read_bytes())
+    (hy / "40000.html.gz").write_bytes(gz.compress(localized("hy", "Տպագրական", "ՀՀ վարչապետ", {}).encode()))
+    (ru / "40000.html.gz").write_bytes(gz.compress(localized("ru", "Печать", "Премьер", {}).encode()))
+    text = report(en, hy, ru)
+    assert "1 tids" in text and "Տպագրական" in text and "Печать" in text and "unmasked after masking: 0" in text
+
+
+def test_pasted_machine_translation_output_is_not_taken_as_a_title():
+    html = localized("ru", "hamakargch’ayin tekhnika 21 / 5 000 Результаты перевода компьютерное оборудование", "Министерство", {})
+    r = parse_names_html(html, "ru")
+    assert r.title is None and r.buyer == "Министерство"
+    assert any("machine-translation" in w for w in r.warnings)
+
+
+def test_entrepreneur_found_in_translation_masks_the_english_bids_of_the_same_supplier():
+    from apw.lang_names import entrepreneur_supplier_ids
+    from apw.parse import mask_individual_entrepreneurs
+    en = english_bids()
+    target = next(b for b in en if not b.is_individual_entrepreneur)   # English name carries no marker
+    r = parse_names_html(localized("ru", "T", "B", {target.supplier_name: "ИП Иванов Иван"}), "ru")
+    ids = entrepreneur_supplier_ids(r)
+    assert target.supplier_id in ids
+    masked = mask_individual_entrepreneurs(en, ids)
+    mine = [b for b in masked if b.lot_no == target.lot_no and b.place == target.place]
+    assert mine and all(b.supplier_name == MASKED_NAME and b.supplier_id is None and b.is_individual_entrepreneur for b in mine)
+    assert mask_individual_entrepreneurs(en)[0] is not None and sum(b.supplier_name == MASKED_NAME for b in mask_individual_entrepreneurs(en)) <= len(masked)

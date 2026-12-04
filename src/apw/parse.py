@@ -359,10 +359,14 @@ def parse_file(path: str | Path, *, source_url: str | None = None) -> ParseResul
 MASKED_NAME = "[individual entrepreneur]"
 
 
-def mask_individual_entrepreneurs(bids: list[Bid]) -> list[Bid]:
+def mask_individual_entrepreneurs(bids: list[Bid], extra_ids: set[int] | frozenset[int] = frozenset()) -> list[Bid]:
     """Copies of ``bids`` for PUBLISHED output: an individual entrepreneur is a private person, so the name is
-    replaced and the supplier id is dropped (it is a stable key to the person). Companies are unchanged."""
-    return [b.model_copy(update={"supplier_name": MASKED_NAME, "supplier_id": None}) if b.is_individual_entrepreneur else b
+    replaced and the supplier id is dropped (it is a stable key to the person). Companies are unchanged.
+
+    ``extra_ids``: supplier ids known to be individual entrepreneurs from another language version of the page
+    (``apw.lang_names.entrepreneur_supplier_ids``); their bids are masked and flagged too."""
+    return [b.model_copy(update={"supplier_name": MASKED_NAME, "supplier_id": None, "is_individual_entrepreneur": True})
+            if b.is_individual_entrepreneur or (b.supplier_id is not None and b.supplier_id in extra_ids) else b
             for b in bids]
 
 

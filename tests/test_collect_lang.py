@@ -85,3 +85,12 @@ def test_lang_uses_the_same_pace_floor_as_the_main_crawl(tmp_path, capsys):
     english_index(tmp_path / "raw", [(1, 200)])
     with pytest.raises(SystemExit):
         C.main(["--lang", "hy", "--en-raw", str(tmp_path / "raw"), "--delay", "1.0"])   # polite rule: >= 1.5 s
+
+
+def test_tids_file_narrows_to_listed_english_200_tids(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(C, "MIN_DELAY", 0)
+    en = tmp_path / "raw"
+    english_index(en, [(1, 200), (2, 404), (3, 200), (5, 200)])
+    f = tmp_path / "tids.txt"; f.write_text("3\n2\n9\n")   # 2 is a 404 in English, 9 is unknown: neither is requested
+    assert C.main(["--lang", "ru", "--en-raw", str(en), "--out", str(tmp_path / "o"), "--tids-file", str(f), "--url-template", server, "--delay", "0", "--workers", "1"]) == 0
+    assert Handler.paths == ["/ru/public/tid/3/"]

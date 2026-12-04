@@ -19,3 +19,4 @@ release/
 reports/junk_profile*
 # explorer data has buyer and supplier names and is large: built by the pages workflow, never committed
 site/data/explore/
+reports/lang_pilot*

@@ -607,6 +607,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default=None, help="raw store (default data/raw, or data/raw-<lang> with --lang)")
     p.add_argument("--lang", choices=LANGS, help="collect the hy/ru version of the tids that are HTTP 200 in the English index (--en-raw); "
                    "--start/--end optionally narrow the range")
+    p.add_argument("--tids-file", help="with --lang: only the tids listed in this file (one per line), still only those that are HTTP 200 in English")
     p.add_argument("--en-raw", default="data/raw", help="English store whose _index.jsonl lists the tids for --lang")
     p.add_argument("--delay", type=float, default=1.5,
                    help=f"global seconds between request STARTS, all workers together (min {MIN_DELAY})")
@@ -640,6 +641,9 @@ def main(argv: list[str] | None = None) -> int:
             except ValueError as e:
                 p.error(str(e))
             tids = english_200_tids(args.en_raw, args.start, args.end)
+            if args.tids_file:
+                wanted = {int(x) for x in Path(args.tids_file).read_text(encoding="utf-8").split() if x.isdigit()}
+                tids = [t for t in tids if t in wanted]
             if not tids:
                 p.error(f"no HTTP 200 tids in {args.en_raw}/_index.jsonl for this range: collect the English pages first")
             print(f"--lang {args.lang}: {len(tids)} tids with an English page, store {args.out}")
