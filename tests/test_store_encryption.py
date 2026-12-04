@@ -141,3 +141,24 @@ def test_merge_store_needs_the_key_before_it_uploads(env):
     r = subprocess.run([BASH, str(ROOT / "scripts" / "merge_store.sh")], cwd=work, env={**e, "RAW_STORE_KEY": ""}, capture_output=True, text=True, timeout=60)
     out = r.stdout + r.stderr
     assert r.returncode != 0 and not any(w in out for w in ("command not found", "unbound variable", "syntax error", "Traceback"))
+
+
+def test_new_archives_use_600000_iterations_and_old_ones_still_restore(env):
+    e, work, rel = env
+    raw = make_raw(work)
+    store(e, work, "fresh")
+    assert store(e, work, "save").returncode == 0
+    dec = lambda *extra: subprocess.run([OPENSSL, "enc", "-d", "-aes-256-cbc", "-pbkdf2", *extra, "-pass", "env:RAW_STORE_KEY",
+                                         "-in", str(rel / "raw.tar.enc"), "-out", str(work / "x.tar")], env=e, capture_output=True)
+    assert dec("-iter", "600000").returncode == 0 and tarfile.is_tarfile(work / "x.tar")
+    # an archive written before the change (openssl default iterations, same key)
+    plain_tar(work / "old.tar", raw)
+    subprocess.run([OPENSSL, "enc", "-aes-256-cbc", "-pbkdf2", "-salt", "-pass", "env:RAW_STORE_KEY", "-in", str(work / "old.tar"),
+                    "-out", str(rel / "raw.tar.enc")], env=e, check=True)
+    (work / "old.tar").unlink(); (work / "x.tar").unlink()
+    shutil.rmtree(work / "data")
+    r = store(e, work, "restore")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (work / "data/raw/1.html.gz").read_bytes() == b"SECRET-PAGE-1"
+    assert store(e, work, "save").returncode == 0                           # the next save re-encrypts with 600 000
+    assert dec("-iter", "600000").returncode == 0 and tarfile.is_tarfile(work / "x.tar")

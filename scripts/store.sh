@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Raw-store helpers for GitHub Actions. Usage: store.sh restore | save | fresh
 # The store is an ENCRYPTED tar of data/raw in the release "raw-data" (the repository, and so the release, is public):
-#   asset raw.tar.enc = openssl enc -aes-256-cbc -pbkdf2 -salt, password from the environment variable RAW_STORE_KEY
+#   asset raw.tar.enc = openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt, password from the environment variable RAW_STORE_KEY
+#   (archives saved before the -iter change used openssl's default of 10 000 iterations: restore still reads them, the next save
+#   writes 600 000)
 #   (a GitHub Actions secret; without it the archive cannot be restored, so keep a copy of the key somewhere safe).
 # Saves are crash-safe: the new archive is uploaded as raw-next.tar.enc first; only then is the old raw.tar.enc removed
 # and raw-next.tar.enc renamed. Restore takes raw.tar.enc, or raw-next.tar.enc if a run died between delete and rename.
@@ -15,8 +17,12 @@ TITLE="raw-data (encrypted crawl store)"
 
 pages_in() { find "$1" -maxdepth 1 -name '*.html.gz' | wc -l | tr -d ' '; }
 need_key() { [ -n "${RAW_STORE_KEY:-}" ] || { echo "::error::RAW_STORE_KEY is not set (GitHub Actions secret): cannot handle the encrypted store"; return 1; }; }
-encrypt() { openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:RAW_STORE_KEY -in "$1" -out "$2"; }       # plain -> encrypted
-decrypt() { openssl enc -d -aes-256-cbc -pbkdf2 -pass env:RAW_STORE_KEY -in "$1" -out "$2" 2>/dev/null; }  # encrypted -> plain
+ITER=600000   # PBKDF2 iterations; the key stays the same
+encrypt() { openssl enc -aes-256-cbc -pbkdf2 -iter "$ITER" -salt -pass env:RAW_STORE_KEY -in "$1" -out "$2"; }   # plain -> encrypted
+decrypt() {   # encrypted -> plain; an archive written with the old default (10 000 iterations) is read by the second try
+  { openssl enc -d -aes-256-cbc -pbkdf2 -iter "$ITER" -pass env:RAW_STORE_KEY -in "$1" -out "$2" 2>/dev/null && tar -tf "$2" >/dev/null 2>&1; } \
+    || openssl enc -d -aes-256-cbc -pbkdf2 -pass env:RAW_STORE_KEY -in "$1" -out "$2" 2>/dev/null
+}
 
 unpack() {  # $1 = verified plain tar, $2 = name for the log
   tar -xf "$1" -C data/raw
@@ -64,7 +70,7 @@ save() {
   decrypt raw-next.tar.enc store-check.tar && tar -tf store-check.tar >/dev/null 2>&1 || { rm -f store-check.tar; echo "::error::the encrypted archive does not decrypt back: not uploading"; return 1; }
   rm -f store-check.tar
   gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TITLE" --notes "Encrypted gzipped raw HTML of public tender pages, used by the crawl workflows."
-  gh release edit "$TAG" --title "$TITLE" --notes "Encrypted (openssl aes-256-cbc, pbkdf2) tar of the raw HTML pages, used by the crawl workflows. Not readable without the key."
+  gh release edit "$TAG" --title "$TITLE" --notes "Encrypted (openssl aes-256-cbc, pbkdf2 with $ITER iterations) tar of the raw HTML pages, used by the crawl workflows. Not readable without the key."
   gh release upload "$TAG" raw-next.tar.enc --clobber
   gh release delete-asset "$TAG" raw.tar.enc -y 2>/dev/null || true
   id=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[] | select(.name=="raw-next.tar.enc") | .id')

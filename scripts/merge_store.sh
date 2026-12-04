@@ -37,7 +37,10 @@ done
 [ -n "$got" ] || { echo "no archive in the release raw-data"; exit 1; }
 if [ "${got%.enc}" != "$got" ]; then
   [ -n "${RAW_STORE_KEY:-}" ] || { echo "the release holds $got: export RAW_STORE_KEY (the GitHub secret value) and run again"; exit 1; }
-  openssl enc -d -aes-256-cbc -pbkdf2 -pass env:RAW_STORE_KEY -in "$W/$got" -out "$W/raw.tar" 2>/dev/null || { echo "cannot decrypt $got: wrong RAW_STORE_KEY?"; exit 1; }
+  # 600 000 PBKDF2 iterations (store.sh since Dec 2026); an older archive used the default 10 000
+  { openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:RAW_STORE_KEY -in "$W/$got" -out "$W/raw.tar" 2>/dev/null && tar -tf "$W/raw.tar" >/dev/null 2>&1; } \
+    || openssl enc -d -aes-256-cbc -pbkdf2 -pass env:RAW_STORE_KEY -in "$W/$got" -out "$W/raw.tar" 2>/dev/null \
+    || { echo "cannot decrypt $got: wrong RAW_STORE_KEY?"; exit 1; }
   rm -f "$W/$got"
 elif [ "$got" != raw.tar ]; then mv "$W/$got" "$W/raw.tar"; fi
 tar -tf "$W/raw.tar" >/dev/null
