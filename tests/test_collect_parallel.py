@@ -307,27 +307,49 @@ def test_timeouts_are_counted_and_request_timeout_is_40s():
 # ---------------------------------------------------------------- governor: slow site -> 1 worker, 3 s
 
 
-def _governor(workers=2, base=1.5):
+def _governor(workers=2, base=1.5, clock=None):
     lim = C.RateLimiter(base)
     th = C.AutoThrottle(lim, base=base, log=lambda *_: None)
     gate = C.Gate(workers)
-    return C.Governor(lim, th, gate, base=base, workers=workers, log=lambda *_: None), lim, th, gate
+    kw = {"clock": clock} if clock else {}
+    return C.Governor(lim, th, gate, base=base, workers=workers, log=lambda *_: None, **kw), lim, th, gate
 
 
-def test_governor_goes_slow_on_p90_over_10s_and_back_under_4s():
+def test_governor_goes_slow_on_p90_over_10s_and_back_under_7s():
     g, lim, th, gate = _governor()
     for _ in range(49):
         g.record(12.0)
     assert g.mode == "normal" and gate.limit == 2  # needs the full window of 50
     g.record(12.0)
     assert g.mode == "slow" and gate.limit == 1 and lim.interval == 3.0 and th.base == 3.0
-    for _ in range(49):
-        g.record(6.0)
-    g.record(6.0)
-    assert g.mode == "slow"  # p90 6 s is between the thresholds: keep
     for _ in range(50):
-        g.record(2.0)
+        g.record(8.5)
+    assert g.mode == "slow"  # p90 8.5 s is between the thresholds (7 and 10): keep
+    for _ in range(50):
+        g.record(6.5)  # a daytime portal answering in about 6 s is fast enough
     assert g.mode == "normal" and gate.limit == 2 and lim.interval == 1.5 and th.base == 1.5
+
+
+def test_governor_tries_normal_after_15_minutes_in_slow_and_returns_to_slow_by_itself():
+    now = [1000.0]
+    g, lim, th, gate = _governor(clock=lambda: now[0])
+    for _ in range(50):
+        g.record(12.0)
+    assert g.mode == "slow"
+    now[0] += 14 * 60
+    g.record(9.0)
+    assert g.mode == "slow"  # not yet 15 minutes, and p90 is not low enough to leave
+    now[0] += 61
+    g.record(9.0)
+    assert g.mode == "normal" and gate.limit == 2 and lim.interval == 1.5 and th.base == 1.5
+    for _ in range(49):
+        g.record(12.0)
+    assert g.mode == "normal"  # the new window is not full yet
+    g.record(12.0)
+    assert g.mode == "slow" and gate.limit == 1 and lim.interval == 3.0
+    now[0] += 5 * 60
+    g.record(12.0)
+    assert g.mode == "slow"  # the 15 minutes start again from the last switch to slow
 
 
 def test_governor_p90_ignores_a_few_outliers():

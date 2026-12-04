@@ -283,12 +283,17 @@ class Governor:
     p90 > SLOW_P90 s  -> ``slow`` mode: 1 request in flight, interval SLOW_INTERVAL s
     p90 < FAST_P90 s  -> back to ``normal``: all workers, base interval
     in between        -> keep the current mode (hysteresis). The window restarts after every switch.
+    SLOW_RETRY_SECONDS in ``slow`` -> try ``normal`` anyway (the site may answer faster than the daytime p90 suggests);
+    if p90 is above SLOW_P90 again after a full new window, it goes back to ``slow`` by itself.
     """
 
-    WINDOW, SLOW_P90, FAST_P90, SLOW_INTERVAL = 50, 10.0, 4.0, 3.0
+    WINDOW, SLOW_P90, FAST_P90, SLOW_INTERVAL = 50, 10.0, 7.0, 3.0
+    SLOW_RETRY_SECONDS = 15 * 60
 
     def __init__(self, limiter: RateLimiter, throttle: AutoThrottle, gate: Gate, base: float, workers: int,
-                 log: Callable[[str], None] = print) -> None:
+                 log: Callable[[str], None] = print, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._slow_since = 0.0
         self.limiter, self.throttle, self.gate, self.base, self.workers, self._log = limiter, throttle, gate, base, workers, log
         self.mode = "normal"
         self._lat: list[float] = []
@@ -303,6 +308,10 @@ class Governor:
         if self.workers < 2 and self.base >= self.SLOW_INTERVAL:
             return  # already as gentle as slow mode
         with self._lock:
+            if self.mode == "slow" and self._clock() - self._slow_since >= self.SLOW_RETRY_SECONDS:
+                self._to_normal(f"{self.SLOW_RETRY_SECONDS // 60} min in SLOW mode, trying NORMAL again")
+                self._lat = []
+                return
             self._lat.append(latency)
             if len(self._lat) < self.WINDOW:
                 return
@@ -310,18 +319,22 @@ class Governor:
             p = self.p90(self._lat)
             if self.mode == "normal" and p > self.SLOW_P90:
                 self.mode = "slow"
+                self._slow_since = self._clock()
                 self.gate.set_limit(1)
                 self.throttle.base = max(self.base, self.SLOW_INTERVAL)
                 self.limiter.interval = max(self.limiter.interval, self.SLOW_INTERVAL)
                 self._lat = []
                 self._log(f"  governor: p90 {p:.1f}s over last {self.WINDOW} requests -> SLOW mode (1 request in flight, interval {self.limiter.interval:.1f}s)")
             elif self.mode == "slow" and p < self.FAST_P90:
-                self.mode = "normal"
-                self.gate.set_limit(self.workers)
-                self.throttle.base = self.base
-                self.limiter.interval = self.base
+                self._to_normal(f"p90 {p:.1f}s")
                 self._lat = []
-                self._log(f"  governor: p90 {p:.1f}s -> back to NORMAL ({self.workers} in flight, interval {self.base:.1f}s)")
+
+    def _to_normal(self, why: str) -> None:
+        self.mode = "normal"
+        self.gate.set_limit(self.workers)
+        self.throttle.base = self.base
+        self.limiter.interval = self.base
+        self._log(f"  governor: {why} -> back to NORMAL ({self.workers} in flight, interval {self.base:.1f}s)")
 
 
 def _fetch_with_retries(url: str, limiter: RateLimiter, throttle: AutoThrottle, sleep: Callable[[float], None],

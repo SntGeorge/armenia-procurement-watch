@@ -5,7 +5,7 @@ How the data is collected and kept. Rules for being polite to the site are in `C
 ## Rate and throttle (all crawlers)
 - Request starts are at least 1.5 s apart **in total** (`--delay`), however many workers (`--workers`, default 2) run; extra workers only overlap the waiting.
 - Back to the base pause after 20 good responses in a row; slower only after errors / 5xx; request timeout 40 s.
-- Slow-site governor (Mac crawls): p90 latency of the last 50 requests above 10 s -> 1 worker and 3 s interval; below 4 s -> back to normal.
+- Slow-site governor (Mac crawls): p90 latency of the last 50 requests above 10 s -> 1 worker and 3 s interval; below 7 s -> back to normal. After 15 minutes in that slow mode it tries normal again on its own (and returns to slow when the next 50 requests have p90 above 10 s).
 - The collector stops on HTTP 401/403/407/429 (exit 3), exits 1 when tids failed after retries, and resumes from `_index.jsonl`.
 - A `progress:` line is printed every 50 pages (timeout share, server latency vs our own wait). Run with `PYTHONUNBUFFERED=1` to see it live.
 
