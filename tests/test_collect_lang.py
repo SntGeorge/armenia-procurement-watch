@@ -55,7 +55,7 @@ def test_main_lang_requests_only_200_tids_into_its_own_store_and_resumes(server,
     monkeypatch.setattr(C, "MIN_DELAY", 0)
     en, out = tmp_path / "raw", tmp_path / "raw-hy"
     english_index(en, [(1, 200), (2, 404), (3, 200), (4, 404), (5, 200)])
-    args = ["--lang", "hy", "--en-raw", str(en), "--out", str(out), "--url-template", server, "--delay", "0", "--workers", "1"]
+    args = ["--lang", "hy", "--index-from", str(en), "--out", str(out), "--url-template", server, "--delay", "0", "--workers", "1"]
     assert C.main(args) == 0
     assert sorted(Handler.paths) == ["/hy/public/tid/1/", "/hy/public/tid/3/", "/hy/public/tid/5/"]   # no 404 numbers, /hy/ not /en/
     assert sorted(p.name for p in out.glob("*.html.gz")) == ["1.html.gz", "3.html.gz", "5.html.gz"]

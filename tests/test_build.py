@@ -127,8 +127,80 @@ def test_a_tid_that_stops_answering_keeps_its_rows(tmp_path):
 
 
 def test_cli_usage_and_run(tmp_path, capsys):
-    assert main([]) == 2 and "usage" in capsys.readouterr().out.lower()
+    with pytest.raises(SystemExit) as e:
+        main([])
+    assert e.value.code == 2 and "usage" in capsys.readouterr().err.lower()
     raw = make_raw(tmp_path, [34000])
     assert main([str(raw), str(tmp_path / "p")]) == 0
     assert "rebuilt 1 tids" in capsys.readouterr().out
     assert json.loads((tmp_path / "p" / "_build_report.json").read_text())["rows_tenders"] == 1
+
+
+# ---------------------------------------------------------------- masking from the hy/ru pages
+
+
+def lang_store(tmp_path, name, lang, tid, rename):
+    """A hy/ru store with the page of ``tid``: the English page re-labelled, participant names replaced via ``rename`` {english: translated}."""
+    import gzip
+    from apw.lang_names import LABELS
+
+    html = gzip.open(next(FIXTURES.glob(f"tid_{tid}_*.html.gz")), "rt", encoding="utf-8").read()
+    for en, key in (("Code", "code"), ("Title", "title"), ("Procurer", "buyer")):
+        html = html.replace(f'<div class="de_t">{en}</div>', f'<div class="de_t">{LABELS[lang][key]}</div>', 1)
+    for old, new in rename.items():
+        html = html.replace(old, new)
+    d = tmp_path / name
+    d.mkdir()
+    (d / f"{tid}.html.gz").write_bytes(gzip.compress(html.encode()))
+    return d
+
+
+def two_suppliers(raw):
+    bids = [b for b in parse_file(raw / "34000.html.gz").bids if b.supplier_id is not None and not b.is_individual_entrepreneur]
+    ids = []
+    for b in bids:
+        if b.supplier_id not in ids:
+            ids.append(b.supplier_id)
+    assert len(ids) >= 2
+    return {b.supplier_id: b.supplier_name for b in bids if b.supplier_id in ids[:2]}
+
+
+def test_translation_marker_and_person_rule_mask_in_build_and_write_the_review_csv(tmp_path):
+    raw = make_raw(tmp_path, [34000])
+    names = two_suppliers(raw)
+    (sid_ie, n_ie), (sid_person, n_person) = list(names.items())[:2]
+    hy = lang_store(tmp_path, "raw-hy", "hy", 34000, {n_ie: "ԱՁ Հայկ Մինասյան", n_person: "Գոռ Պետրոսյան Արամի"})
+    out, review = tmp_path / "p", tmp_path / "person_review.csv"
+    s = build(raw, out, hy_raw=hy, person_review=review)
+    assert s["masked_bids_translation_marker"] >= 1 and s["masked_bids_person_rule"] >= 1
+    rows = q(out, "SELECT supplier_id, supplier_name, is_individual_entrepreneur FROM '{out}/bids.parquet' WHERE tid = 34000")
+    assert not any(r[0] in (sid_ie, sid_person) for r in rows)   # their ids are gone
+    assert all(r[1] == MASKED_NAME and r[2] for r in rows if r[0] is None)
+    assert not any(n_ie in r[1] or n_person in r[1] for r in rows)
+    text = review.read_text(encoding="utf-8")
+    assert "Գոռ Պետրոսյան Արամի" in text and str(sid_person) in text and "ԱՁ" not in text   # the marker case is certain: not in the review
+    assert text.splitlines()[0] == "supplier_id,hy_name,ru_name,en_name,n_bids,n_tenders" and n_person in text
+    ids = json.loads((out / "masked_extra_ids.json").read_text())
+    assert sid_ie in ids["ie_ids"] and sid_person in ids["person_ids"]
+
+
+def test_an_organisation_name_in_hy_is_not_masked_and_a_later_build_keeps_the_masks(tmp_path):
+    raw = make_raw(tmp_path, [34000])
+    names = two_suppliers(raw)
+    (sid_org, n_org), (sid_person, n_person) = list(names.items())[:2]
+    hy = lang_store(tmp_path, "raw-hy", "hy", 34000, {n_org: "«Ալֆա» ՍՊԸ", n_person: "Գոռ Պետրոսյան Արամի"})
+    out = tmp_path / "p"
+    build(raw, out, hy_raw=hy, person_review=tmp_path / "r.csv")
+    assert q(out, f"SELECT count(*) FROM '{{out}}/bids.parquet' WHERE supplier_id = {sid_org}")[0][0] > 0   # the company stays
+    # later build without the language store (a daily update): the saved ids file keeps the mask, also after a full rebuild
+    s = build(raw, out, full=True)
+    assert s["masked_bids_person_rule"] > 0
+    assert q(out, f"SELECT count(*) FROM '{{out}}/bids.parquet' WHERE supplier_id = {sid_person}")[0][0] == 0
+
+
+def test_cli_hy_raw_prints_what_was_masked(tmp_path, capsys):
+    raw = make_raw(tmp_path, [34000])
+    n = list(two_suppliers(raw).values())[0]
+    hy = lang_store(tmp_path, "raw-hy", "hy", 34000, {n: "Գոռ Պետրոսյան Արամի"})
+    assert main([str(raw), str(tmp_path / "p"), "--hy-raw", str(hy), "--person-review", str(tmp_path / "pr.csv")]) == 0
+    assert "masked beyond the English page" in capsys.readouterr().out

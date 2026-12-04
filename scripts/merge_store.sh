@@ -1,5 +1,5 @@
 #!/bin/bash
-# Merge the Mac store (~/apw-data/raw) with raw.tar from the release raw-data by tid (a duplicate: the fresher one wins),
+# Merge the Mac store (~/apw-data/raw-en) with raw.tar from the release raw-data by tid (a duplicate: the fresher one wins),
 # check the result and upload it to the release. Nothing is changed in either source.
 #   scripts/merge_store.sh --no-upload   build + check only (report in ~/apw-data/merge-work/<time>/data/raw_report.json)
 #   scripts/merge_store.sh               build + check + upload (needs `gh auth login`; no crawl/daily run may be active)
@@ -31,9 +31,9 @@ BASE="https://github.com/$SLUG/releases/download/raw-data"
 curl -fsSL -o "$W/raw.tar" "$BASE/raw.tar" || curl -fsSL -o "$W/raw.tar" "$BASE/raw-next.tar"
 tar -tf "$W/raw.tar" >/dev/null
 tar -xf "$W/raw.tar" -C "$W/release"
-echo "release store: $(find "$W/release" -maxdepth 1 -name '*.html.gz' | wc -l | tr -d ' ') pages; local store: $(find "$DATA/raw" -maxdepth 1 -name '*.html.gz' | wc -l | tr -d ' ') pages"
+echo "release store: $(find "$W/release" -maxdepth 1 -name '*.html.gz' | wc -l | tr -d ' ') pages; local store: $(find "$DATA/raw-en" -maxdepth 1 -name '*.html.gz' | wc -l | tr -d ' ') pages"
 
-PYTHONPATH="$REPO/src" "$PY" -m apw.merge "$W/data/raw" "$W/release" "$DATA/raw" | tee "$W/merge_report.txt"
+PYTHONPATH="$REPO/src" "$PY" -m apw.merge "$W/data/raw" "$W/release" "$DATA/raw-en" | tee "$W/merge_report.txt"
 [ "$UPLOAD" = 1 ] || { echo "no upload (--no-upload). Merged store: $W/data/raw"; exit 0; }
 
 MAXP="$(PYTHONPATH="$REPO/src" "$PY" -c "import json;print(json.load(open('$W/data/raw_report.json'))['max_source_pages'])")"

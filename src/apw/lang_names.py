@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import gzip
 import re
+from collections import defaultdict
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -138,3 +139,75 @@ def entrepreneur_supplier_ids(*names: LangNames) -> set[int]:
     Russian page says "ԱՁ ..." or "ИП ...". The id is the same in every language, so one marked version is enough to treat
     every bid of that supplier as an individual entrepreneur (see ``apw.parse.mask_individual_entrepreneurs(extra_ids=...)``)."""
     return {p.supplier_id for n in names for p in n.participants if p.is_individual_entrepreneur and p.supplier_id is not None}
+
+
+# ---- who is a private person --------------------------------------------------------------------------------------
+
+# An organisation names its legal form (or says what it is); a private person is only a name. Checked on the Armenian name.
+# Armenian words are stems (they are inflected). Anything in guillemets or quotes counts as an organisation.
+_FORMS = (
+    r"ՍՊԸ|ՓԲԸ|ԲԲԸ|ՊԲԸ|ԲԸ|ՀԿ|ՀՈԱԿ|ՊՈԱԿ|ՓԲ|ՍՊ|ԱԿ|ՕՁ|ՀՁ"                            # Armenian legal forms and abbreviations
+    r"|LLC|CJSC|OJSC|JSC|OJC|CJC|LTD|GMBH|INC|CORP|CO|NGO|FOUNDATION|FUND|COMPANY|GROUP|UNIVERSITY"   # Latin
+    r"|ООО|ЗАО|ОАО|АО|ОДО|ФОНД"                                                         # Cyrillic
+)
+_WORDS = ("հիմնադրամ|ընկերութ|ձեռնարկութ|կազմակերպութ|միավորում|միութ|ասոցիացի|համալսարան|դպրոց|ինստիտուտ|կենտրոն"
+          "|հիվանդանոց|պոլիկլինիկ|վարչութ|նախարարութ|համայնք|քաղաքապետարան|գործարան|կոոպերատիվ|խումբ|տնտեսութ")
+_LEGAL_FORM = re.compile(rf"(?<!\w)(?:{_FORMS})(?!\w)|{_WORDS}|[«»\"“”]", re.IGNORECASE)
+
+
+def has_legal_form(name: str) -> bool:
+    """Does this (Armenian) participant name show an organisation: a legal form, an organisation word or quotation marks?"""
+    return bool(_LEGAL_FORM.search(name))
+
+
+class Masking(BaseModel):
+    """Suppliers to mask beyond what the English page shows. Sets of supplier ids (the id is the same in every language)."""
+
+    ie_ids: set[int] = Field(default_factory=set)       # an individual-entrepreneur marker in the hy or ru name
+    person_ids: set[int] = Field(default_factory=set)   # no legal form in any Armenian name of the supplier: a private person
+    pages: int = 0
+    suppliers: int = 0
+    suppliers_without_hy_name: int = 0                  # seen only in ru pages: not decided by the person rule
+    review: list[dict] = Field(default_factory=list)    # the person-rule cases, for a human check
+
+    @property
+    def all_ids(self) -> set[int]:
+        return self.ie_ids | self.person_ids
+
+
+def scan_masking(hy_dir: str | Path, ru_dir: str | Path | None = None) -> Masking:
+    """Read every saved hy (and ru) page and decide which suppliers are individual entrepreneurs or private persons.
+
+    Person rule, per supplier: none of its Armenian names (over all pages) has an organisation form. One name with a form
+    is enough to call it an organisation (a company that sometimes appears without its form must not be masked).
+    A supplier that is not in any hy page is not decided by this rule."""
+    out = Masking()
+    names: dict[str, dict[int, set[str]]] = {"hy": defaultdict(set), "ru": defaultdict(set)}
+    tids: dict[int, set[int]] = defaultdict(set)
+    rows: dict[int, int] = defaultdict(int)
+    for lang, d in (("hy", hy_dir), ("ru", ru_dir)):
+        if d is None:
+            continue
+        for f in sorted(Path(d).glob("*.html.gz")):
+            r = parse_names_file(f, lang)
+            out.pages += 1
+            for p in r.participants:
+                if p.supplier_id is None:
+                    continue
+                names[lang][p.supplier_id].add(p.name)
+                if p.is_individual_entrepreneur:
+                    out.ie_ids.add(p.supplier_id)
+                if lang == "hy":
+                    tids[p.supplier_id].add(r.tid)
+                    rows[p.supplier_id] += 1
+    every = set(names["hy"]) | set(names["ru"])
+    out.suppliers = len(every)
+    out.suppliers_without_hy_name = len(every - set(names["hy"]))
+    for sid, hy_names in names["hy"].items():
+        if sid in out.ie_ids or any(has_legal_form(n) for n in hy_names):
+            continue
+        out.person_ids.add(sid)
+        out.review.append({"supplier_id": sid, "hy_name": " | ".join(sorted(hy_names)),
+                           "ru_name": " | ".join(sorted(names["ru"].get(sid, ()))), "n_bids": rows[sid], "n_tenders": len(tids[sid])})
+    out.review.sort(key=lambda r: -r["n_bids"])
+    return out

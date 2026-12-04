@@ -16,6 +16,8 @@ BAD_CALLS = [(s.name, ["--bogus-argument"]) for s in SCRIPTS] + [
     ("mac_crawl.sh", ["start", "abc", "def"]),
     ("mac_crawl.sh", ["start", "5", "3"]),
     ("mac_crawl.sh", ["start-lang"]),
+    ("mac_crawl.sh", ["start-lang", "hy", "--index-from"]),
+    ("mac_crawl.sh", ["start-lang", "hy", "oops"]),
     ("mac_crawl.sh", ["start-lang", "en"]),
     ("mac_crawl.sh", ["stop-lang", "fr"]),
     ("install_launchd.sh", ["25", "99"]),
@@ -69,8 +71,8 @@ def test_start_lang_needs_the_english_index_and_creates_nothing(tmp_path):
 
 def test_status_shows_language_crawls_with_their_own_progress(tmp_path):
     data, agents = tmp_path / "apw-data", tmp_path / "Library" / "LaunchAgents"
-    (data / "raw").mkdir(parents=True); (data / "raw-hy").mkdir(); agents.mkdir(parents=True)
-    (data / "raw" / "_index.jsonl").write_text(
+    (data / "raw-en").mkdir(parents=True); (data / "raw-hy").mkdir(); agents.mkdir(parents=True)
+    (data / "raw-en" / "_index.jsonl").write_text(
         '{"tid": 1, "status": 200, "url": "u"}\n{"tid": 2, "status": 404, "url": "u"}\n{"tid": 3, "status": 200, "url": "u"}\n')
     (data / "raw-hy" / "_index.jsonl").write_text('{"tid": 1, "status": 200, "url": "u"}\n')
     (data / "crawl-lang-hy.log").write_text("progress: 1 tids in 2s\nsomething else\n")
@@ -84,3 +86,12 @@ def test_status_shows_language_crawls_with_their_own_progress(tmp_path):
     assert "language hy" in out and "tids processed: 1 of 2" in out and "progress: 1 tids" in out and "state = running" in out
     assert "no crawl agent installed" not in out and "language ru" not in out
     assert not any(w in out for w in BAD_WORDS), out
+
+
+def test_start_lang_reads_the_index_from_raw_en_or_from_index_from(tmp_path):
+    r = run("mac_crawl.sh", ["start-lang", "ru"], tmp_path)
+    assert "raw-en/_index.jsonl" in r.stdout + r.stderr and r.returncode == 1
+    other = tmp_path / "elsewhere"
+    r = run("mac_crawl.sh", ["start-lang", "ru", "--index-from", str(other)], tmp_path)
+    assert f"{other}/_index.jsonl" in r.stdout + r.stderr and r.returncode == 1
+    assert not (tmp_path / "apw-data").exists()

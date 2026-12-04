@@ -608,7 +608,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--lang", choices=LANGS, help="collect the hy/ru version of the tids that are HTTP 200 in the English index (--en-raw); "
                    "--start/--end optionally narrow the range")
     p.add_argument("--tids-file", help="with --lang: only the tids listed in this file (one per line), still only those that are HTTP 200 in English")
-    p.add_argument("--en-raw", default="data/raw", help="English store whose _index.jsonl lists the tids for --lang")
+    p.add_argument("--index-from", "--en-raw", dest="en_raw", default="data/raw",
+                   help="English store whose _index.jsonl lists the tids for --lang (mac_crawl.sh passes ~/apw-data/raw-en)")
     p.add_argument("--delay", type=float, default=1.5,
                    help=f"global seconds between request STARTS, all workers together (min {MIN_DELAY})")
     p.add_argument("--probe", type=int, nargs="+", metavar="TID", help="only request these tids, save nothing; exit 4 if none is HTTP 200")

@@ -133,3 +133,13 @@ def test_entrepreneur_found_in_translation_masks_the_english_bids_of_the_same_su
 @pytest.mark.parametrize("name", ["[name removed]", "І/E Ivan Ivanov", "PЕ Ivan", "Р/E Ivan", "I.Е. Ivan", "Ivan Ivanov IР"])
 def test_latin_abbreviations_written_with_cyrillic_lookalike_letters_are_recognised(name):
     assert _INDIVIDUAL.search(name), name
+
+
+@pytest.mark.parametrize("name,form", [
+    ("«ՄԱՔՍ ՕԻԼ» ՍՊԸ", True), ("Էմիլ Գրիգորյանի անվան Երևանի Ոսկերչական գործարան ԲԲԸ", True), ("Հայաստանի Կարմիր Խաչի ՀԿ", True),
+    ("Վանաձորի համալսարանի հիմնադրամ", True), ("Երևանի պոլիկլինիկա N5 ՓԲԸ", True), ("Ավտոսպասարկում ՊՈԱԿ", True), ("Էյչ Գրուպ ՍՊԸ", True),
+    ("H Group LLC", True), ("ARARAT CJSC", True), ("Фонд развития", True), ("Գոռ Պետրոսյան Արամի", False), ("[name removed]", False),
+    ("Ivan Ivanov", False), ("Աշոտ Մկրտչյան", False)])
+def test_legal_form_rule_on_hy_names(name, form):
+    from apw.lang_names import has_legal_form
+    assert has_legal_form(name) is form
