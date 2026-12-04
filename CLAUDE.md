@@ -37,7 +37,7 @@ contracts register.
 
 ## Red flags (implemented; formulas and caveats in `docs/flags.md`)
 - **Implausible bid** (information, not a risk flag): last price (incl. VAT) ≥ 10× the estimate (threshold in config). It replaces the earlier
-  "decoy bid" idea (the "[name removed]" pattern): such bids are not counted as participants, and the lot is judged by the real bids only.
+  "decoy bid" idea (e.g. a bid thousands of times above the estimate): such bids are not counted as participants, and the lot is judged by the real bids only.
 - Single bid (one real bid, valid) and "all but one eliminated" (≥ 2 real bids, 1 valid). Headline share = awarded tenders only.
 - Cheaper bid rejected (rejected bid cheaper than the best valid one and not above the estimate), one real bidder with no price drop,
   small price drop of the winner with several valid bids.
