@@ -1,6 +1,7 @@
 #!/bin/bash
-# Merge the Mac store (~/apw-data/raw-en) with raw.tar from the release raw-data by tid (a duplicate: the fresher one wins),
+# Merge the Mac store (~/apw-data/raw-en) with the archive of the release raw-data (raw.tar.enc, decrypted with RAW_STORE_KEY; the old plain raw.tar if there is no .enc) by tid (a duplicate: the fresher one wins),
 # check the result and upload it to the release. Nothing is changed in either source.
+# The key: export RAW_STORE_KEY=... first (the same value as the GitHub secret). Needed also for --no-upload when the release holds raw.tar.enc.
 #   scripts/merge_store.sh --no-upload   build + check only (report in ~/apw-data/merge-work/<time>/data/raw_report.json)
 #   scripts/merge_store.sh               build + check + upload (needs `gh auth login`; no crawl/daily run may be active)
 # Best run when the Mac crawls are finished and the cloud crawl is cancelled.
@@ -28,7 +29,17 @@ if [ "$UPLOAD" = 1 ]; then  # fail early, before the long steps
 fi
 
 BASE="https://github.com/$SLUG/releases/download/raw-data"
-curl -fsSL -o "$W/raw.tar" "$BASE/raw.tar" || curl -fsSL -o "$W/raw.tar" "$BASE/raw-next.tar"
+[ "$UPLOAD" = 0 ] || [ -n "${RAW_STORE_KEY:-}" ] || { echo "RAW_STORE_KEY is not set: the upload would be encrypted with it (export the same value as the GitHub secret)"; exit 1; }
+got=""
+for name in raw.tar.enc raw-next.tar.enc raw.tar raw-next.tar; do   # encrypted first; the plain ones only until the first encrypted save
+  if curl -fsSL -o "$W/$name" "$BASE/$name"; then got="$name"; break; fi
+done
+[ -n "$got" ] || { echo "no archive in the release raw-data"; exit 1; }
+if [ "${got%.enc}" != "$got" ]; then
+  [ -n "${RAW_STORE_KEY:-}" ] || { echo "the release holds $got: export RAW_STORE_KEY (the GitHub secret value) and run again"; exit 1; }
+  openssl enc -d -aes-256-cbc -pbkdf2 -pass env:RAW_STORE_KEY -in "$W/$got" -out "$W/raw.tar" 2>/dev/null || { echo "cannot decrypt $got: wrong RAW_STORE_KEY?"; exit 1; }
+  rm -f "$W/$got"
+elif [ "$got" != raw.tar ]; then mv "$W/$got" "$W/raw.tar"; fi
 tar -tf "$W/raw.tar" >/dev/null
 tar -xf "$W/raw.tar" -C "$W/release"
 echo "release store: $(find "$W/release" -maxdepth 1 -name '*.html.gz' | wc -l | tr -d ' ') pages; local store: $(find "$DATA/raw-en" -maxdepth 1 -name '*.html.gz' | wc -l | tr -d ' ') pages"
@@ -39,4 +50,4 @@ PYTHONPATH="$REPO/src" "$PY" -m apw.merge "$W/data/raw" "$W/release" "$DATA/raw-
 MAXP="$(PYTHONPATH="$REPO/src" "$PY" -c "import json;print(json.load(open('$W/data/raw_report.json'))['max_source_pages'])")"
 echo "$MAXP" > "$W/restored_pages.txt"          # store.sh refuses to upload fewer pages than any source had
 ( cd "$W" && GH_REPO="$SLUG" GITHUB_REPOSITORY="$SLUG" bash "$REPO/scripts/store.sh" save )
-echo "uploaded to the release raw-data (raw.tar)"
+echo "uploaded to the release raw-data (raw.tar.enc, encrypted)"

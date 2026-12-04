@@ -1,7 +1,7 @@
 name: crawl
 
 # Crawl of tids 33000-49200 of eauction.armeps.am (the older range 1-32999 is crawled on the Mac) in chunks. Each run stops cleanly before the 6 h job limit,
-# saves progress to the release asset raw-data/raw.tar and starts the next chunk by itself.
+# saves progress to the release asset raw-data/raw.tar.enc (encrypted) and starts the next chunk by itself.
 # Manual start only (workflow_dispatch, no cron). A run with budget_minutes < 60 or chain=false never starts a follow-up run.
 on:
   workflow_dispatch:
@@ -34,6 +34,7 @@ jobs:
       PYTHONPATH: src
       PYTHONUNBUFFERED: "1"
       GH_TOKEN: ${{ github.token }}
+      RAW_STORE_KEY: ${{ secrets.RAW_STORE_KEY }}   # decrypts / encrypts the raw store (raw.tar.enc)
       BUDGET: ${{ github.event.inputs.budget_minutes || '330' }}
       CHUNK_MINUTES: "330"
       FRESH_START: ${{ github.event.inputs.fresh_start || 'false' }}

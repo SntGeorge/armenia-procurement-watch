@@ -11,7 +11,9 @@ How the data is collected and kept. Rules for being polite to the site are in `C
 
 ## Where the raw pages live
 - Raw HTML is gzipped in `data/raw/` or `~/apw-data/raw-en` (the merged main store on the Mac; the older Mac-only copy is `~/apw-data/raw-old-mac`) (git-ignored, never committed). The repo sits on a synced Desktop, so large stores go outside iCloud: `~/apw-data`.
-- Cloud copy: the release asset `raw-data/raw.tar`, written crash-safely by `scripts/store.sh` (upload next archive, delete old, rename; refuses to upload fewer pages than were restored).
+- Cloud copy: the release asset `raw-data/raw.tar.enc` (release title "raw-data (encrypted crawl store)"), an AES-256-CBC (`openssl enc -aes-256-cbc -pbkdf2 -salt`) encrypted tar, written crash-safely by `scripts/store.sh` (encrypt and check that it decrypts back, upload `raw-next.tar.enc`, delete the old asset, rename; refuses to upload fewer pages than were restored). The password is the environment variable `RAW_STORE_KEY`: the GitHub Actions secret of the same name for the workflows, `export RAW_STORE_KEY=...` for `merge_store.sh`. **Without the key the archive cannot be restored: keep a copy of it outside GitHub.** A fresh start is refused while the release already holds a store.
+- Transition from the old plain `raw.tar`: if no `.enc` asset exists, `restore` uses the plain archive once; the first successful encrypted save deletes the plain `raw.tar` (and `raw-next.tar`) from the release. Earlier downloads of the public `raw.tar` cannot be recalled.
+- Set up the key once: `openssl rand -base64 32 | tee ~/raw_store_key.txt | gh secret set RAW_STORE_KEY --repo SntGeorge/armenia-procurement-watch` (then move the file to a password manager and delete it from disk).
 - Merge a Mac store with the release archive by tid (the fresher `fetched_at` wins, page counts are checked): `scripts/merge_store.sh --no-upload` first, then without the flag to upload.
 
 ## Mac crawls (the heavy work)

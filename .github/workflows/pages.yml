@@ -29,6 +29,7 @@ jobs:
     env:
       PYTHONPATH: src
       GH_TOKEN: ${{ github.token }}
+      RAW_STORE_KEY: ${{ secrets.RAW_STORE_KEY }}   # decrypts / encrypts the raw store (raw.tar.enc)
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
