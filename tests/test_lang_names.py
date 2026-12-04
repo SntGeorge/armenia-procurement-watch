@@ -72,7 +72,7 @@ def test_parse_names_file_takes_the_tid_from_the_file_name(tmp_path):
 @pytest.mark.parametrize("name", [
     "ԱՁ Հայկ Մինասյան", "Հայկ Մինասյան ԱՁ", "Ա/Ձ Գոռ", "Ա.Ձ. Գոռ Պետրոսյան", "Ա․Ձ Գոռ", "Անհատ ձեռնարկատեր Գոռ Պետրոսյան",
     "Գոռ Պետրոսյան անհատ ձեռնարկատիրոջ", "ИП Иванов Иван", "Иванов Иван И/П", "И/П Иванов", "И.П. Иванов", "Индивидуальный предприниматель Иванов",
-    "[name removed]", "Ivan Ivanov IE", "Private entrepreneur Ivan"])
+    "POGHOS PETROSYAN I/E", "Ivan Ivanov IE", "Private entrepreneur Ivan"])
 def test_individual_entrepreneurs_recognised_in_armenian_russian_and_english(name):
     assert _INDIVIDUAL.search(name), name
 
@@ -130,7 +130,7 @@ def test_entrepreneur_found_in_translation_masks_the_english_bids_of_the_same_su
     assert mask_individual_entrepreneurs(en)[0] is not None and sum(b.supplier_name == MASKED_NAME for b in mask_individual_entrepreneurs(en)) <= len(masked)
 
 
-@pytest.mark.parametrize("name", ["[name removed]", "І/E Ivan Ivanov", "PЕ Ivan", "Р/E Ivan", "I.Е. Ivan", "Ivan Ivanov IР"])
+@pytest.mark.parametrize("name", ["I/Е Petrosyan Poghos", "І/E Ivan Ivanov", "PЕ Ivan", "Р/E Ivan", "I.Е. Ivan", "Ivan Ivanov IР"])
 def test_latin_abbreviations_written_with_cyrillic_lookalike_letters_are_recognised(name):
     assert _INDIVIDUAL.search(name), name
 
@@ -138,7 +138,7 @@ def test_latin_abbreviations_written_with_cyrillic_lookalike_letters_are_recogni
 @pytest.mark.parametrize("name,form", [
     ("«ՄԱՔՍ ՕԻԼ» ՍՊԸ", True), ("Էմիլ Գրիգորյանի անվան Երևանի Ոսկերչական գործարան ԲԲԸ", True), ("Հայաստանի Կարմիր Խաչի ՀԿ", True),
     ("Վանաձորի համալսարանի հիմնադրամ", True), ("Երևանի պոլիկլինիկա N5 ՓԲԸ", True), ("Ավտոսպասարկում ՊՈԱԿ", True), ("Էյչ Գրուպ ՍՊԸ", True),
-    ("H Group LLC", True), ("ARARAT CJSC", True), ("Фонд развития", True), ("Գոռ Պետրոսյան Արամի", False), ("[name removed]", False),
+    ("H Group LLC", True), ("ARARAT CJSC", True), ("Фонд развития", True), ("Գոռ Պետրոսյան Արամի", False), ("Պողոս Պետրոսյան Պողոսի", False),
     ("Ivan Ivanov", False), ("Աշոտ Մկրտչյան", False)])
 def test_legal_form_rule_on_hy_names(name, form):
     from apw.lang_names import has_legal_form

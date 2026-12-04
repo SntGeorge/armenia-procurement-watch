@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Saves sample tender detail pages (EN) as gzipped fixtures in tests/fixtures/ for parser tests.
+# Saves sample tender detail pages (EN) as gzipped fixtures in tests/fixtures/ for parser tests, anonymized (scripts/anonymize_fixtures.py).
 # Usage: ./scripts/fetch_samples.sh              # the default 20 samples
 #        ./scripts/fetch_samples.sh 39432 41000  # only the given tids
 # Polite: 1 request per 2 s, clear User-Agent, follows <= 3 redirects, stops on first non-200.
@@ -25,3 +25,5 @@ for tid in $TIDS; do
   echo "$tid $st -> $out ($res)"
   sleep 2
 done
+# no participant name and no supplier id may reach git: anonymize the saved pages right away (see CLAUDE.md)
+python3 scripts/anonymize_fixtures.py tests/fixtures/tid_*.html.gz

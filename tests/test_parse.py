@@ -72,7 +72,7 @@ def test_tid_40000_works_many_bidders():
     assert len(lot1) == 10
     assert sum(b.rejected for b in lot1) == 4  # places 7-10
     first = lot1[0]
-    assert (first.place, first.supplier_id, first.supplier_name) == (1, 6024, "ԼԱՍ ՊՐԻՆՏ ՍՊԸ")
+    assert (first.place, first.supplier_id, first.supplier_name) == (1, 100038, "Supplier 38 ՍՊԸ")
     assert first.estimated_price == Decimal("665000")
     assert first.first_value == Decimal("554168.34") and first.first_price == Decimal("665002")
     assert first.last_value == Decimal("424400") and first.last_price == Decimal("509280.00")
@@ -85,24 +85,24 @@ def test_tid_40000_works_many_bidders():
 
 def test_vat_zero_and_individual_entrepreneurs():
     lot1 = [b for b in fx(40000).bids if b.lot_no == 1]
-    sole = next(b for b in lot1 if b.supplier_name == "[name removed]")
+    sole = next(b for b in lot1 if b.supplier_name == "Ա/Ձ Supplier 92")
     assert sole.is_individual_entrepreneur and sole.first_vat_pct == Decimal("0")
     assert next(b for b in lot1 if b.supplier_name.endswith("ԱՁ")).is_individual_entrepreneur
-    assert next(b for b in lot1 if b.supplier_name == "[name removed]").is_individual_entrepreneur
+    assert next(b for b in lot1 if b.supplier_name == "Supplier 56 I/E").is_individual_entrepreneur
 
 
 def test_absurd_decoy_bid_is_exact_and_rejected():
     """tid 44000: a first bid of 6.55 bn AMD against a 5.25 m estimate (1 247x)."""
-    b = next(b for b in fx(44000).bids if b.supplier_id == 841744 and b.lot_no == 1)
+    b = next(b for b in fx(44000).bids if b.supplier_id == 100091 and b.lot_no == 1)
     assert b.estimated_price == Decimal("5250000")
     assert b.first_value == b.first_price == Decimal("6550000000")
     assert b.last_price == Decimal("2700000.00") and b.rejected
 
 
 def test_supplier_id_is_stable_across_lots():
-    bids = [b for b in fx(48500).bids if b.supplier_id == 3990]
+    bids = [b for b in fx(48500).bids if b.supplier_id == 100012]
     assert {b.lot_no for b in bids} >= {1, 2, 3}
-    assert {b.supplier_name for b in bids} == {"Մանմար ՓԲԸ"}
+    assert {b.supplier_name for b in bids} == {"Supplier 12 ՓԲԸ"}
 
 
 def test_archive_failed_tender_has_no_bids():
@@ -206,7 +206,7 @@ def test_page_without_tables_or_status():
     assert "status not found" in r.warnings and "code not found" in r.warnings
 
 
-# ------------------------------------------------------------------ tid 39432: the "[name removed]" decoy pattern
+# ------------------------------------------------------------------ tid 39432: the "SAMPLE TRADE" decoy pattern
 
 
 def test_tid_39432_decoy_bid_of_34_billion_is_exact():
@@ -216,8 +216,8 @@ def test_tid_39432_decoy_bid_of_34_billion_is_exact():
     assert t.code == "ՀՓ-ԷԱՃԱՊՁԲ-25/75" and t.status == "Finished" and t.procurement_type == "Goods"
     assert (len(r.lots), len(r.bids), r.warnings) == (4, 20, [])
 
-    b = next(b for b in r.bids if b.lot_no == 1 and b.supplier_name == "[name removed]")
-    assert b.supplier_id == 506091 and b.place == 5 and b.rejected
+    b = next(b for b in r.bids if b.lot_no == 1 and b.supplier_name == "Supplier 72")
+    assert b.supplier_id == 100072 and b.place == 5 and b.rejected
     assert b.estimated_price == Decimal("84600")
     assert b.first_value == Decimal("34344434343")
     assert b.first_vat_pct == Decimal("20")
@@ -226,7 +226,7 @@ def test_tid_39432_decoy_bid_of_34_billion_is_exact():
     assert b.first_value / b.estimated_price > 400_000
 
     # the same supplier places absurd bids in all four lots
-    decoys = [x for x in r.bids if x.supplier_id == 506091]
+    decoys = [x for x in r.bids if x.supplier_id == 100072]
     assert sorted(x.lot_no for x in decoys) == [1, 2, 3, 4] and all(x.rejected for x in decoys)
 
 
@@ -254,11 +254,11 @@ def test_cli_masks_individual_entrepreneurs_in_published_csv(tmp_path):
 
 def test_individual_entrepreneur_markers_in_all_spellings():
     from apw.parse import _INDIVIDUAL
-    ie = ["[name removed]", "[name removed]", "[name removed]", "[name removed]", "[name removed]", "[name removed]",
-          "[name removed]", "[name removed]", "[name removed]",
-          "[name removed]", "[name removed]", "[name removed]", "[name removed]",
-          "[name removed]", "[name removed]", "Ruben ԱՁ"]
-    companies = ["Unipack LLC", "ԲԻ ԹՈՒ ՋԻ ՍՊԸ", "PERTSH LLC", "«VST SKY» LLC", "Pepsi Armenia CJSC", "Ipsum Trade LLC", "Armenian State Pedagogical University", "[name removed]"]
+    ie = ["IE Poghos Petrosyan", "Anna Petrosyan IE", "Anna Poghos Petrosyan PE", "PE Anna Petrosyan", "P/E Poghos Petrosyan", "Petrosyan Poghos Petrosi P.E.",
+          "Sole Proprietor Poghos Petrosyan", "«Poghos Petrosyan» Sole proprietorship", "Private entrepreneur Anna Petrosyan",
+          "Poghos Petrosyan is a private entrepreneur", "Anna Petrosyan Private Enterprise", "ИП Иванов Иван Иванович", "IP Poghos Petrosyan",
+          "ՊՈՂՈՍ ՊԵՏՐՈՍՅԱՆ ՊԵՏՐՈՍԻ Անհատ ձեռնարկատեր", "POGHOS PETROSYAN I/E", "Poghos ԱՁ"]
+    companies = ["Unipack LLC", "ԲԻ ԹՈՒ ՋԻ ՍՊԸ", "PERTSH LLC", "«VST SKY» LLC", "Pepsi Armenia CJSC", "Ipsum Trade LLC", "Armenian State Pedagogical University", "SAMPLE TRADE"]
     assert [n for n in ie if not _INDIVIDUAL.search(n)] == []
     assert [n for n in companies if _INDIVIDUAL.search(n)] == []
 

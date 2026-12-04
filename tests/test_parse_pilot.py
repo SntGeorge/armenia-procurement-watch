@@ -61,7 +61,7 @@ def test_eur_first_bid_and_amd_last_bid_are_not_comparable():
 
 def test_scientific_notation_amounts_are_parsed_exactly():
     b = next(b for b in pf(48802).bids if b.place == 3)
-    assert b.supplier_name == "-" and b.supplier_id is not None
+    assert b.supplier_name.startswith("Supplier ") and b.supplier_id is not None   # "-" on the portal; anonymized fixture
     assert b.first_value == Decimal("1e16") == Decimal("10000000000000000")
     assert b.first_price == Decimal("1e16") and b.last_price == Decimal("0.00")
 

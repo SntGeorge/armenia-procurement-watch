@@ -30,7 +30,7 @@ def test_counts_match_known_fixtures(tmp_path):
     assert s["empty_tender_fields"] == {}
     assert sum(s["bids_per_lot"].values()) == s["lots_with_bids"]
     md = to_markdown(s)
-    assert "[name removed]" not in md and "risk signal, not proof" in md
+    assert "SAMPLE TRADE" not in md and "risk signal, not proof" in md
 
 
 def test_non_200_pages_are_not_parsed(tmp_path):

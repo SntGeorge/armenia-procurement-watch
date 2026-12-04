@@ -135,7 +135,7 @@ def mask_names(names: LangNames) -> LangNames:
 def entrepreneur_supplier_ids(*names: LangNames) -> set[int]:
     """Supplier ids that ANY language version marks as an individual entrepreneur.
 
-    The English name is often only a transliterated person's name with no marker ("[name removed]"), while the Armenian or
+    The English name is often only a transliterated person's name with no marker ("Poghos Petrosyan"), while the Armenian or
     Russian page says "ԱՁ ..." or "ИП ...". The id is the same in every language, so one marked version is enough to treat
     every bid of that supplier as an individual entrepreneur (see ``apw.parse.mask_individual_entrepreneurs(extra_ids=...)``)."""
     return {p.supplier_id for n in names for p in n.participants if p.is_individual_entrepreneur and p.supplier_id is not None}
