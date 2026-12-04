@@ -50,12 +50,12 @@ Each flag = documented formula + threshold + caveat ("a flag is a risk signal, n
 - Polite scraping: ≤ 1 request / 1.5–2 s, identify with a clear User-Agent containing a contact,
   exponential backoff on errors, stop on repeated 4xx/5xx. Never bypass any protection.
 - Only public pages. Do not download bidders' application ZIPs or personal data.
-  Participants are companies; if an individual entrepreneur (ԱՁ) appears, keep the name as published
-  but never build profiles of private persons.
-- Raw HTML from bulk crawls (`data/raw/`) is never committed. Commit only processed data that is small enough, otherwise publish as release assets.
-  Exception: the hand-picked **test samples** in `tests/fixtures/` (gzipped, `*.html.gz`, ~20-30 pages) are allowed in git.
+- **Individual entrepreneurs and private persons: no name and no id anywhere in the repository, tests and fixtures included.**
+  (Published data is masked by `apw.privacy`; the masked-ids file holds hashes only; examples in tests use placeholder names.)
+- Raw HTML from crawls (`data/raw*/`) is never committed. Commit only processed data that is small enough, otherwise publish as release assets.
+  Test samples in `tests/fixtures/` are anonymized pages (`scripts/anonymize_fixtures.py`), never pages as downloaded.
+  The pre-commit hook enforces this: `git config core.hooksPath .githooks` once per clone.
 - Per-flag exports with buyer or supplier names/ids (`reports/flags_*.csv`, `flags_detail.*`) are never committed: only the aggregate `*_summary` files, until Stage 6.
-  Individual entrepreneurs get no supplier id and no name in any output or sample.
 - Every number in README must be reproducible from code. No hand-typed figures.
 - Be careful with wording: "risk indicator", never "corruption" about a specific company.
 - No secrets in the repo.

@@ -1,5 +1,9 @@
-# bulk crawl output (test samples live in tests/fixtures and ARE committed)
-data/raw/
+# bulk crawl output, every store (data/raw, data/raw-hy, data/raw-ru, ...); anonymized test samples live in tests/fixtures
+data/raw*/
+# store archives and their leftovers (scripts/store.sh, merge_store.sh): never in git, encrypted or not
+*.tar*
+restored_pages.txt
+more.txt
 data/processed/
 .env
 *.duckdb

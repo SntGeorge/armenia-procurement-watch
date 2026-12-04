@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Pre-commit hook: raw portal pages and big files never reach git.
+# Enable once per clone:  git config core.hooksPath .githooks
+#   - a *.html.gz outside tests/fixtures/            -> refused (raw HTML of the portal)
+#   - a tests/fixtures page that is not anonymized    -> refused (run scripts/anonymize_fixtures.py first)
+#   - any file larger than 5 MB                       -> refused (data goes to release assets, not git)
+set -euo pipefail
+MAX=$((5 * 1024 * 1024))
+bad=0
+while IFS= read -r -d '' f; do
+  case "$f" in
+    tests/fixtures/*.html.gz)
+      # every participant link must carry a synthetic "Supplier N" name, never a name from the portal
+      if git show ":$f" | gzip -dc 2>/dev/null | grep -o 'bo_details[^>]*>[^<]*' | sed 's/^[^>]*>//' | grep -v 'Supplier [0-9]' | grep -q '[[:alpha:]]'; then
+        echo "pre-commit: $f is not anonymized (run: python3 scripts/anonymize_fixtures.py $f)"; bad=1
+      fi ;;
+    *.html.gz)
+      echo "pre-commit: $f is a raw page outside tests/fixtures/: raw HTML is never committed"; bad=1 ;;
+  esac
+  size=$(git cat-file -s ":$f" 2>/dev/null || echo 0)
+  if [ "$size" -gt "$MAX" ]; then
+    echo "pre-commit: $f is $size bytes (limit 5 MB): publish data as a release asset instead"; bad=1
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+if [ "$bad" -ne 0 ]; then
+  echo "pre-commit: commit refused (see above)."
+  exit 1
+fi
