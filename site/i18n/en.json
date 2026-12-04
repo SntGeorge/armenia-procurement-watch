@@ -131,6 +131,7 @@
  "x.d.accepted": "Not rejected",
  "x.d.portal": "Open on the portal →",
  "x.d.ie": "individual entrepreneur (name not shown)",
+ "x.d.no_form": "name not shown: no legal form in the name",
  "x.note": "Data as published on eauction.armeps.am; prices are in the currency shown (mostly AMD). A \"valid bid\" is a bid that was not rejected. Individual entrepreneurs are shown without a name. These are facts, not accusations: a tender with one bid, or with a rejected bid, proves nothing by itself. Data fetched up to {summary.data_fetched_up_to|date}.",
  "x.type.Goods": "Goods",
  "x.type.Services": "Services",

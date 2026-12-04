@@ -30,12 +30,17 @@ jobs:
       PYTHONPATH: src
       GH_TOKEN: ${{ github.token }}
       RAW_STORE_KEY: ${{ secrets.RAW_STORE_KEY }}   # decrypts / encrypts the raw store (raw.tar.enc)
+      APW_IDS_KEY: ${{ secrets.APW_IDS_KEY }}       # reads the hashed masked-ids file (config/masked_extra_ids.json, apw.privacy)
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
+      - name: Masked-ids file and its key (no masking data = no page)
+        run: |
+          test -s config/masked_extra_ids.json || { echo "::error::config/masked_extra_ids.json is missing: refusing to publish"; exit 1; }
+          test -n "$APW_IDS_KEY" || { echo "::error::secret APW_IDS_KEY is not set: the masked-ids file cannot be read"; exit 1; }
       - name: Restore raw store
         id: restore
         run: |
@@ -50,7 +55,7 @@ jobs:
       - name: Build tables and site data
         if: steps.restore.outputs.ok == 'true'
         run: |
-          python -m apw.build data/raw data/processed
+          python -m apw.build data/raw data/processed --ids-file config/masked_extra_ids.json
           python -m apw.site_data data/processed site/data
       - name: English fallback text and release link in index.html
         run: python -m apw.site_static site

@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   var A = window.APW, state = A.state, t = A.t;
-  var PAGE = 50, MASKED = "[individual entrepreneur]";
+  var PAGE = 50, MASKED = "[individual entrepreneur]", MASKED_UNNAMED = "[participant without a legal form]";   // apw.privacy
   var STATUS_ORDER = ["Published", "End bid", "Live", "Accept rating", "Before accept correction", "Accept correction rating", "Award", "Finished", "Failed", "Canceled"];   // the portal's own order
   var DONE = "__done", DONE_STATUSES = { "Finished": 1, "Award": 1 };   // the default view: completed tenders only
   var COLS = ["code", "title", "buyer", "type", "status", "published", "n_lots", "sum_estimate", "n_lots_one_valid_bid"];
@@ -141,7 +141,7 @@
     lot[5].forEach(function (b) {   // [name index, place, value, vat %, price, rejected]
       var tr = h("tr"), name = b[0] == null ? "—" : shard.names[b[0]];
       [["place", "", b[1] == null ? "—" : String(b[1])],
-       ["participant", "", name === MASKED ? t("x.d.ie") : name],
+       ["participant", "", name === MASKED ? t("x.d.ie") : name === MASKED_UNNAMED ? t("x.d.no_form") : name],
        ["value", "nr", b[2] == null ? "—" : num(b[2], 2)],
        ["vat", "nr", b[3] == null ? "—" : num(b[3], 2) + "%"],
        ["price", "nr", b[4] == null ? "—" : num(b[4], 2)],

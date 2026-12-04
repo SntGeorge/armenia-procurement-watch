@@ -10,8 +10,9 @@ Files (JSON, UTF-8, compact; GitHub Pages serves them gzip-compressed):
                             fetched when a tender is opened; a tender with no lots is simply absent from its shard
 
 These files carry buyer and supplier names, so they are NOT committed: the ``pages`` workflow builds them and publishes them with the page
-(``site/data/explore/`` is git-ignored). Individual entrepreneurs are already masked in the Parquet tables (name replaced, no supplier id);
-``build`` refuses to run if one is not, and ``check`` looks for unmasked ones again in the finished files.
+(``site/data/explore/`` is git-ignored). Participants are masked in the Parquet tables by ``apw.build`` (``apw.privacy``: entrepreneur
+marker, hashed ids file, strict "no legal form" rule); ``build`` runs ``privacy.check_bids`` and refuses to write anything if one is not,
+and ``check`` looks at every published name again in the finished files.
 Money: ``value`` is the last bid without VAT, ``price`` the last bid with VAT. "Valid bid" in ``n_lots_one_valid_bid`` means a bid
 that was not rejected (a count of lots with exactly one such bid); it is a count of facts, not a judgement.
 """
@@ -24,7 +25,8 @@ from pathlib import Path
 
 import duckdb
 
-from apw.parse import _INDIVIDUAL, MASKED_NAME
+from apw import privacy
+from apw.parse import _INDIVIDUAL, MASKED_NAME  # noqa: F401  (re-exported for older callers)
 
 TENDER_COLUMNS = ("tid", "code", "buyer", "title", "type", "status", "published", "n_lots", "currency", "sum_estimate", "n_lots_one_valid_bid")
 ENCODED = {"buyer": "buyers", "title": "titles", "type": "types", "status": "statuses", "currency": "currencies"}   # column -> dictionary key
@@ -141,14 +143,16 @@ def _shards(con, src: Path, out: Path) -> dict:
     return sizes
 
 
-def build(processed_dir: str | Path, out_dir: str | Path = "site/data/explore") -> dict:
+def build(processed_dir: str | Path, out_dir: str | Path = "site/data/explore", *,
+          ids_file: str | Path | None = None, require_ids: bool = False) -> dict:
+    """``site_data.main`` (the pages workflow) calls this with the committed ids file and ``require_ids=True``."""
     src, out = Path(processed_dir), Path(out_dir)
     con = duckdb.connect()
     try:
-        leak = con.execute(f"""SELECT count(*) FROM read_parquet('{src / 'bids.parquet'}')
-                               WHERE is_individual_entrepreneur AND (supplier_id IS NOT NULL OR supplier_name <> '{MASKED_NAME}')""").fetchone()[0]
-        if leak:
-            raise ValueError(f"{leak} individual-entrepreneur bids are not masked")
+        bids = str(src / "bids.parquet").replace("'", "''")
+        problems = privacy.check_bids(con, f"read_parquet('{bids}')", ids_file, require_ids=require_ids)
+        if problems:
+            raise ValueError("explorer data not built: " + "; ".join(problems))
         out.mkdir(parents=True, exist_ok=True)
         for old in list(out.glob("lots_bids_*.json")):   # shards of an earlier build must not stay published
             old.unlink()
@@ -199,9 +203,12 @@ def check(explore_dir: str | Path) -> list[str]:
         ids = [int(k) for k in doc.get("tenders", {})]
         if ids and (min(ids) < first or max(ids) > last):
             problems.append(f"{name}: tender ids outside its range in {INDEX}")
-        bad = [n for n in doc.get("names", []) if _INDIVIDUAL.search(n) and n != MASKED_NAME]
+        bad = [n for n in doc.get("names", []) if privacy.mask_reason(n) == "entrepreneur"]
         if bad:
             problems.append(f"{name}: {len(bad)} participant names look like individual entrepreneurs and are not masked")
+        bad = [n for n in doc.get("names", []) if privacy.mask_reason(n) == "no_legal_form"]
+        if bad:
+            problems.append(f"{name}: {len(bad)} participant names show no legal form and are not masked (strict rule)")
     all_names = list(TENDER_COLUMNS) + list(BID_FIELDS) + list(LOT_FIELDS)
     for w in JUDGEMENT_WORDS:
         hit = [n for n in all_names if w in n]

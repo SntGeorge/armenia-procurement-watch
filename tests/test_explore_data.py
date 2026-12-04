@@ -104,6 +104,9 @@ def test_check_finds_an_unmasked_name_a_flag_field_and_an_oversized_file(built, 
     doc["names"].append("ИП Петров")
     shard.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
     assert any("individual entrepreneurs" in p for p in E.check(copy))
+    doc["names"].append("Sample Person")                                   # no legal form: the strict rule masks it
+    shard.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    assert any("no legal form" in p for p in E.check(copy))
     tj = json.loads((copy / "tenders.json").read_text(encoding="utf-8"))
     tj["columns"].append("single_bid_flag"); tj["data"]["single_bid_flag"] = [0] * tj["n"]
     (copy / "tenders.json").write_text(json.dumps(tj), encoding="utf-8")
@@ -155,3 +158,8 @@ def test_check_rejects_an_oversized_shard_and_a_stray_file(built, tmp_path, monk
     doc = json.loads((copy / first).read_text(encoding="utf-8"))
     if len(doc["tenders"]) > 1:
         assert any("above" in p for p in E.check(copy))
+
+
+def test_build_for_the_page_needs_the_ids_file(fixture_processed, tmp_path):
+    with pytest.raises(ValueError):
+        E.build(fixture_processed[0], tmp_path / "o", ids_file=tmp_path / "missing.json", require_ids=True)

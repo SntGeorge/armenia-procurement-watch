@@ -214,8 +214,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     out = args[1] if len(args) > 1 else "site/data"
     files = build(args[0], out)
-    from apw import explore_data
-    ex = explore_data.build(args[0], Path(out) / "explore")   # tenders, lots and bids with names: built for the page, never committed
+    from apw import explore_data, privacy
+    # tenders, lots and bids with names: built for the page, never committed; refuses to run without the masked-ids file and its key
+    ex = explore_data.build(args[0], Path(out) / "explore", ids_file=privacy.DEFAULT_IDS_FILE, require_ids=True)
     print(f"explorer data -> {Path(out) / 'explore'}/ (tenders.json {ex['tenders']['bytes'] / 1e6:.2f} MB, {len(ex['shards'])} year shards)")
     if (Path(out).parent / "index.html").exists():
         from apw import site_static
