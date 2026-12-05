@@ -1,12 +1,12 @@
 {
   "status_transitions_logged": {
-    "Award -> Finished": 5,
+    "Award -> Finished": 10,
     "Before accept correction -> Award": 13,
     "End bid -> Accept rating": 7,
-    "Accept rating -> Award": 4,
-    "Before accept correction -> Accept correction rating": 11,
-    "Accept correction rating -> Award": 5,
-    "Accept rating -> Before accept correction": 4,
+    "Accept rating -> Award": 6,
+    "Before accept correction -> Accept correction rating": 22,
+    "Accept correction rating -> Award": 7,
+    "Accept rating -> Before accept correction": 5,
     "Published -> End bid": 43,
     "Before accept correction -> Failed": 1,
     "Accept correction rating -> Failed": 1,
@@ -14,63 +14,71 @@
     "Live -> Accept rating": 1,
     "End bid -> Failed": 1,
     "Published -> Failed": 4,
-    "Նոր -> Published": 6,
-    "Published -> Changed": 1
+    "Նոր -> Published": 8,
+    "Published -> Changed": 3,
+    "Live -> Before accept correction": 1,
+    "Live -> Failed": 1
   },
+  "transitions_out_of_final_status": 5,
+  "transitions_out_of_final_status_detail": {
+    "Award -> Finished": 5
+  },
+  "test_participant_bids": 497,
+  "test_participant_tenders": 42,
   "relaunch_candidates": {
-    "changed_replaced": 3756,
+    "changed_replaced": 3758,
     "failed_relaunched": 140,
     "failed_with_valid_bids": 741
   },
   "competition_awarded": {
-    "tenders": 23972,
-    "lots_with_bids": 291518,
-    "lots_won": 246950,
-    "lots_winner_unclear": 5056,
-    "lots_no_valid_bid": 39512,
-    "lots_with_valid_bid": 252006,
-    "single_valid_lots": 112935,
-    "single_valid_pct": 44.81,
-    "single_submitted_lots": 105375,
-    "single_submitted_pct": 36.15,
+    "tenders": 23976,
+    "lots_with_bids": 291531,
+    "lots_won": 246728,
+    "lots_winner_unclear": 5074,
+    "lots_no_valid_bid": 39729,
+    "lots_with_valid_bid": 251802,
+    "single_valid_lots": 112771,
+    "single_valid_pct": 44.79,
+    "single_submitted_lots": 105232,
+    "single_submitted_pct": 36.1,
     "valid_bids_per_lot": {
-      "1": 112935,
-      "2": 62749,
-      "3": 36308,
-      "4": 19217,
+      "1": 112771,
+      "2": 62734,
+      "3": 36284,
+      "4": 19216,
       "5+": 20797
     }
   },
   "competition_evaluation": {
-    "tenders": 147,
-    "lots_with_bids": 3771,
-    "lots_won": 3292,
+    "tenders": 142,
+    "lots_with_bids": 3759,
+    "lots_won": 3283,
     "lots_winner_unclear": 4,
-    "lots_no_valid_bid": 475,
-    "lots_with_valid_bid": 3296,
-    "single_valid_lots": 1716,
-    "single_valid_pct": 52.06,
+    "lots_no_valid_bid": 472,
+    "lots_with_valid_bid": 3287,
+    "single_valid_lots": 1712,
+    "single_valid_pct": 52.08,
     "single_submitted_lots": 1596,
-    "single_submitted_pct": 42.32,
+    "single_submitted_pct": 42.46,
     "valid_bids_per_lot": {
-      "1": 1716,
-      "2": 712,
-      "3": 364,
+      "1": 1712,
+      "2": 708,
+      "3": 363,
       "4": 199,
       "5+": 305
     }
   },
   "competition_failed_tenders": {
-    "tenders": 7617,
-    "lots_with_bids": 8896,
+    "tenders": 7618,
+    "lots_with_bids": 8897,
     "lots_won": 9,
     "lots_winner_unclear": 1351,
-    "lots_no_valid_bid": 7536,
+    "lots_no_valid_bid": 7537,
     "lots_with_valid_bid": 1360,
     "single_valid_lots": 618,
     "single_valid_pct": 45.44,
-    "single_submitted_lots": 3266,
-    "single_submitted_pct": 36.71,
+    "single_submitted_lots": 3267,
+    "single_submitted_pct": 36.72,
     "valid_bids_per_lot": {
       "1": 618,
       "2": 306,
@@ -179,11 +187,11 @@
   ],
   "fetched_tids": 49800,
   "http_status": {
-    "200": 36563,
-    "404": 13237
+    "200": 36603,
+    "404": 13197
   },
-  "pages_200": 36563,
-  "parsed_without_crash": 36563,
+  "pages_200": 36603,
+  "parsed_without_crash": 36603,
   "parse_crashes": [],
   "pages_with_warnings": 1,
   "parsed_clean_pct": 100.0,
@@ -192,23 +200,23 @@
     "lot 83 place 1: cannot parse last VAT '%'"
   ],
   "tender_status": {
-    "Failed": 7617,
+    "Failed": 7618,
     "Canceled": 639,
-    "Changed": 3756,
-    "Finished": 23310,
+    "Changed": 3758,
+    "Finished": 23315,
     "Նոր": 55,
-    "Award": 662,
-    "Accept rating": 92,
-    "Accept correction rating": 37,
-    "Before accept correction": 15,
-    "Published": 334,
+    "Award": 661,
+    "Accept rating": 89,
+    "Accept correction rating": 46,
+    "Published": 372,
+    "Before accept correction": 6,
     "End bid": 43,
-    "Live": 3
+    "Live": 1
   },
   "procurement_type": {
-    "Services": 4693,
-    "Goods": 31163,
-    "Works": 707
+    "Services": 4698,
+    "Goods": 31197,
+    "Works": 708
   },
   "empty_tender_fields": {
     "procurer": 115,
@@ -216,14 +224,14 @@
     "bid_end_time": 40,
     "auction_time": 40
   },
-  "tenders": 36563,
+  "tenders": 36603,
   "lots": 305291,
   "completeness_vs_site": {
     "tenders": {
-      "ours": 36563,
+      "ours": 36603,
       "theirs": 31739,
-      "difference": 4824,
-      "ours_pct_of_theirs": 115.2
+      "difference": 4864,
+      "ours_pct_of_theirs": 115.32
     },
     "lots": {
       "ours": 305291,
@@ -233,24 +241,24 @@
     },
     "by_status": {
       "Finished": {
-        "tenders": 23310,
-        "lots": 278077,
-        "distinct_codes": 23178
+        "tenders": 23315,
+        "lots": 278151,
+        "distinct_codes": 23183
       },
       "Failed": {
-        "tenders": 7617,
-        "lots": 8896,
-        "distinct_codes": 7563
+        "tenders": 7618,
+        "lots": 8897,
+        "distinct_codes": 7564
       },
       "Changed": {
-        "tenders": 3756,
+        "tenders": 3758,
         "lots": 10,
-        "distinct_codes": 2998
+        "distinct_codes": 3000
       },
       "Award": {
-        "tenders": 662,
-        "lots": 13441,
-        "distinct_codes": 661
+        "tenders": 661,
+        "lots": 13380,
+        "distinct_codes": 660
       },
       "Canceled": {
         "tenders": 639,
@@ -258,39 +266,39 @@
         "distinct_codes": 629
       },
       "Published": {
-        "tenders": 334,
+        "tenders": 372,
         "lots": 0,
-        "distinct_codes": 334
+        "distinct_codes": 372
       },
       "Accept rating": {
-        "tenders": 92,
-        "lots": 2168,
-        "distinct_codes": 92
+        "tenders": 89,
+        "lots": 2161,
+        "distinct_codes": 89
       },
       "Նոր": {
         "tenders": 55,
         "lots": 0,
         "distinct_codes": 52
       },
+      "Accept correction rating": {
+        "tenders": 46,
+        "lots": 1569,
+        "distinct_codes": 46
+      },
       "End bid": {
         "tenders": 43,
         "lots": 979,
         "distinct_codes": 43
       },
-      "Accept correction rating": {
-        "tenders": 37,
-        "lots": 879,
-        "distinct_codes": 37
-      },
       "Before accept correction": {
-        "tenders": 15,
-        "lots": 724,
-        "distinct_codes": 15
+        "tenders": 6,
+        "lots": 29,
+        "distinct_codes": 6
       },
       "Live": {
-        "tenders": 3,
-        "lots": 117,
-        "distinct_codes": 3
+        "tenders": 1,
+        "lots": 115,
+        "distinct_codes": 1
       }
     },
     "hypothesis": {
@@ -300,16 +308,16 @@
         "Published",
         "Նոր"
       ],
-      "tenders_left_out": 4784,
+      "tenders_left_out": 4824,
       "ours_without_them": 31779,
       "difference_vs_site": 40
     }
   },
-  "bids": 864595,
+  "bids": 864597,
   "individual_entrepreneur_bids": 128473,
   "duplicate_codes": {
-    "codes_seen_more_than_once": 3364,
-    "tenders_involved": 7637
+    "codes_seen_more_than_once": 3367,
+    "tenders_involved": 7643
   },
   "odd_values": {
     "bid_with_zero_estimate": 37766,
@@ -321,48 +329,48 @@
     "last_bid_above_first_bid_same_currency": 3,
     "duplicate_place_among_non_rejected": 27
   },
-  "lots_with_bids": 304195,
+  "lots_with_bids": 304197,
   "bids_per_lot": {
-    "1": 97905,
+    "1": 97907,
     "2": 73497,
     "3": 49753,
     "4": 30877,
     "5+": 52163
   },
-  "single_bid_lots": 97905,
-  "single_bid_lots_pct": 32.18,
-  "lots_with_exactly_one_non_rejected_bid": 115248,
+  "single_bid_lots": 97907,
+  "single_bid_lots_pct": 32.19,
+  "lots_with_exactly_one_non_rejected_bid": 115249,
   "lots_with_exactly_one_non_rejected_bid_pct": 37.89,
-  "lots_where_all_bids_rejected": 47519,
+  "lots_where_all_bids_rejected": 47520,
   "lots_where_all_bids_rejected_pct": 15.62,
   "tender_status_group": {
-    "failed": 7617,
+    "failed": 7618,
     "canceled": 639,
-    "superseded": 3756,
-    "awarded": 23972,
-    "pre_auction": 432,
-    "evaluation": 147
+    "superseded": 3758,
+    "awarded": 23976,
+    "pre_auction": 470,
+    "evaluation": 142
   },
   "single_bid_by_tender_status": {
     "Accept correction rating": {
-      "lots_with_bids": 879,
-      "single_bid_lots": 269,
-      "pct": 30.6
+      "lots_with_bids": 1569,
+      "single_bid_lots": 357,
+      "pct": 22.75
     },
     "Accept rating": {
-      "lots_with_bids": 2168,
-      "single_bid_lots": 1151,
-      "pct": 53.09
+      "lots_with_bids": 2161,
+      "single_bid_lots": 1150,
+      "pct": 53.22
     },
     "Award": {
-      "lots_with_bids": 13441,
-      "single_bid_lots": 3788,
-      "pct": 28.18
+      "lots_with_bids": 13380,
+      "single_bid_lots": 3764,
+      "pct": 28.13
     },
     "Before accept correction": {
-      "lots_with_bids": 724,
-      "single_bid_lots": 101,
-      "pct": 13.95
+      "lots_with_bids": 29,
+      "single_bid_lots": 13,
+      "pct": 44.83
     },
     "Changed": {
       "lots_with_bids": 10,
@@ -370,13 +378,13 @@
       "pct": 0.0
     },
     "Failed": {
-      "lots_with_bids": 8896,
-      "single_bid_lots": 3700,
-      "pct": 41.59
+      "lots_with_bids": 8897,
+      "single_bid_lots": 3701,
+      "pct": 41.6
     },
     "Finished": {
-      "lots_with_bids": 278077,
-      "single_bid_lots": 88896,
+      "lots_with_bids": 278151,
+      "single_bid_lots": 88922,
       "pct": 31.97
     }
   },
@@ -385,15 +393,15 @@
   "top_buyers_by_tenders": [
     [
       "Yerevan Municipality",
-      3192
+      3193
     ],
     [
       "Ministry of Internal Affairs of the Republic of Armenia",
-      1442
+      1443
     ],
     [
       "Haykakan Atomayin Electrakayan CJSC",
-      1216
+      1217
     ],
     [
       "The State Revenue Committee of the Republic of Armenia",
@@ -405,7 +413,7 @@
     ],
     [
       "Office of the Prime Minister of RA",
-      1001
+      1006
     ],
     [
       "RA Ministry of Education, Science, Culture and Sports",
